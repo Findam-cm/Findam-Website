@@ -43,9 +43,22 @@ function isPublicListing(listing) {
   return status === 'published' || status === 'verified'
 }
 
+// Map numbers or map links typed into public text would give a home's location away before payment.
+const COORDINATE_PATTERNS = [
+  /-?\d{1,2}\.\d{3,}\s*°?\s*[NS]?\s*[,;]?\s*-?\d{1,3}\.\d{3,}(?:\s*°)?(?:\s*[EW]\b)?/gi,
+  /\d{1,3}\s*°\s*\d{1,2}\s*['′]\s*[\d.]*\s*["″]?\s*[NSEW]?(\s*[,;]?\s*\d{1,3}\s*°\s*\d{1,2}\s*['′]\s*[\d.]*\s*["″]?\s*[NSEW]?)?/gi,
+  /https?:\/\/\S*(google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)\S*/gi,
+]
+
 function looksLikeCoordinates(text) {
   const value = String(text || '')
-  return /-?\d{1,2}\.\d{3,}\s*°?\s*[NS]?\s*[,;\s]\s*-?\d{1,3}\.\d{3,}/i.test(value) || /\d+\s*°\s*\d+\s*['′]/.test(value) || /google\.[a-z.]+\/maps|maps\.app|goo\.gl/i.test(value)
+  return COORDINATE_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(value) })
+}
+
+function scrubCoordinates(text) {
+  let value = String(text || '')
+  for (const re of COORDINATE_PATTERNS) { re.lastIndex = 0; value = value.replace(re, 'this area') }
+  return value.replace(/this area(,?\s*this area)+/g, 'this area')
 }
 
 function publicListing(listing) {
@@ -60,6 +73,8 @@ function publicListing(listing) {
   delete visible.lng
   // A neighbourhood typed as coordinates would give the location away: show the city instead.
   if (looksLikeCoordinates(visible.neighbourhood)) visible.neighbourhood = `Near ${listing.city || 'town'}`
+  if (looksLikeCoordinates(visible.title)) visible.title = scrubCoordinates(visible.title)
+  if (looksLikeCoordinates(visible.description)) visible.description = scrubCoordinates(visible.description)
   return visible
 }
 
@@ -192,8 +207,8 @@ async function createListing(request, bucket, user, env, formData) {
   if (beds === undefined || baths === undefined || size === undefined) {
     return json({ error: 'Bedrooms, bathrooms and size must be whole numbers.' }, 400, request, env)
   }
-  if (looksLikeCoordinates(neighbourhood)) {
-    return json({ error: 'Type the neighbourhood name (for example Molyko), not map numbers or a link. The exact location is added privately by Findam.' }, 400, request, env)
+  if (looksLikeCoordinates(neighbourhood) || looksLikeCoordinates(title) || looksLikeCoordinates(form.get('description'))) {
+    return json({ error: 'Please do not type map numbers or map links in the title, neighbourhood or description; they would show where the home is before tenants pay. Type the neighbourhood name (for example Molyko). Findam adds the exact location privately.' }, 400, request, env)
   }
 
   const files = form.getAll('photos').filter((file) => file && typeof file.arrayBuffer === 'function' && file.size)
@@ -418,8 +433,9 @@ async function servePage(request, env, url) {
     description = 'Referral rewards are paid by the landlord directly to the person who referred them.'
   } else if (detail) {
     const catalog = await readCatalog(env.LISTINGS)
-    const listing = [...catalog.listings, ...catalog.submissions].find((item) => String(item.id) === decodeURIComponent(detail[1]))
+    let listing = [...catalog.listings, ...catalog.submissions].find((item) => String(item.id) === decodeURIComponent(detail[1]))
     if (listing && isPublicListing(listing)) {
+      listing = publicListing(listing)
       const n = new Intl.NumberFormat('en-US').format(listing.price)
       const unit = listing.period === 'sale' ? '' : listing.period === 'year' ? ' per year' : listing.period === 'night' ? ' per night' : ' per month'
       title = `${listing.title} in ${listing.neighbourhood}, ${listing.city} | Findam`

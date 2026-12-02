@@ -42,11 +42,16 @@ export async function decideRoadPass(db, pass, action) {
   return settleRoadPass(db, pass.id, action === 'reject' ? 'failed' : 'active', action === 'reject' ? NOT_FOUND_MESSAGE : undefined)
 }
 
-// Validates a distance entered by a landlord or admin: metres (1 to 20,000) and an optional road name.
-export function readRoadDistance(meters, road) {
+// Validates the distance from the main road entered by a landlord or admin:
+// metres (1 to 20,000), approximate walking minutes (1 to 300) and an optional road name.
+// With `required`, both numbers must be given (new listings).
+export function readRoadDistance(meters, minutes, road, required = false) {
   const text = String(meters ?? '').trim()
-  if (!text) return { value: null }
+  const walkText = String(minutes ?? '').trim()
+  if (!text && !walkText) return required ? { error: 'Say how far the home is from the main road, in metres and minutes of walking.' } : { value: null }
   const m = Math.round(Number(text.replace(/[^\d.]/g, '')))
-  if (!Number.isFinite(m) || m < 1 || m > 20000) return { error: 'Distance to the main road must be between 1 and 20,000 metres.' }
-  return { value: { meters: m, road: String(road || '').trim().slice(0, 80) } }
+  if (!text || !Number.isFinite(m) || m < 1 || m > 20000) return { error: 'Distance from the main road must be between 1 and 20,000 metres.' }
+  const w = Math.round(Number(walkText.replace(/[^\d.]/g, '')))
+  if (!walkText || !Number.isFinite(w) || w < 1 || w > 300) return { error: 'Enter the approximate walk from the main road in minutes (1 to 300).' }
+  return { value: { meters: m, minutes: w, road: String(road || '').trim().slice(0, 80) } }
 }

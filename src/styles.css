@@ -683,6 +683,9 @@ nav a.active,nav a:hover,.text-button:hover,a.text-button:hover,.type-tabs butto
 .road-modal .pay-form{margin-top:16px}
 .road-card{border-color:#b9d0e6;background:#f6f9fc}
 .road-card .secondary{flex-shrink:0}
+.road-fields{margin:0;padding:12px 14px 14px;border:1px solid var(--line);border-radius:12px;background:#f6f9fc}
+.road-fields legend{padding:0 6px;color:#24527a;font-weight:700;font-size:14px}
+.road-fields small{display:block;margin-top:8px;color:#666;font-size:12px}
 .road-edit{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;color:#555;font-size:12px;font-weight:700}
 .road-edit span{flex-basis:100%}
 .road-edit input{width:120px;padding:7px 8px;border:1px solid #e3dcd5;border-radius:8px;font-size:13px}

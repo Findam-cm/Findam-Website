@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { authHeadersFor } from './Refer.jsx'
 import { priceLine } from './price.js'
 import { MomoPanel } from './AdminPayments.jsx'
+import { formatRoad } from './RoadDistance.jsx'
 
 const LocationPicker = lazy(() => import('./LocationPicker.jsx'))
 
@@ -53,22 +54,24 @@ function PinEditor({ item, member, onSaved, onError }) {
 // Distance from the main road (shown only to visitors who pay the separate road-distance add-on).
 function RoadEditor({ item, current, member, onSaved, onError }) {
   const [meters, setMeters] = useState(current?.meters ? String(current.meters) : '')
+  const [minutes, setMinutes] = useState(current?.minutes ? String(current.minutes) : '')
   const [road, setRoad] = useState(current?.road || '')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { setMeters(current?.meters ? String(current.meters) : ''); setRoad(current?.road || '') }, [current?.meters, current?.road])
+  useEffect(() => { setMeters(current?.meters ? String(current.meters) : ''); setMinutes(current?.minutes ? String(current.minutes) : ''); setRoad(current?.road || '') }, [current?.meters, current?.minutes, current?.road])
   const save = async (clear) => {
     setBusy(true)
     onError('')
     try {
-      const response = await fetch(`/api/admin/listings/${encodeURIComponent(item.id)}/road`, { method: 'POST', headers: authHeadersFor(member), body: JSON.stringify(clear ? { clear: true } : { meters, road }) })
+      const response = await fetch(`/api/admin/listings/${encodeURIComponent(item.id)}/road`, { method: 'POST', headers: authHeadersFor(member), body: JSON.stringify(clear ? { clear: true } : { meters, minutes, road }) })
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(payload.error || 'The distance could not be saved.')
-      await onSaved(clear ? `Distance from the road removed for "${item.title}".` : `"${item.title}" is ${payload.roadDistance?.meters} m from the main road.`)
+      await onSaved(clear ? `Distance from the road removed for "${item.title}".` : `"${item.title}": ${formatRoad(payload.roadDistance)}.`)
     } catch (saveError) { onError(saveError.message) } finally { setBusy(false) }
   }
   return <form className="road-edit" onSubmit={(event) => { event.preventDefault(); save(false) }}>
     <span>🛣 Distance from the main road (paid add-on)</span>
     <input type="number" inputMode="numeric" min="1" max="20000" required value={meters} onChange={(event) => setMeters(event.target.value)} placeholder="metres" aria-label="Metres to the main road" />
+    <input type="number" inputMode="numeric" min="1" max="300" required value={minutes} onChange={(event) => setMinutes(event.target.value)} placeholder="min walk" aria-label="Minutes of walking from the main road" />
     <input maxLength="80" value={road} onChange={(event) => setRoad(event.target.value)} placeholder="Road name (optional)" aria-label="Road name" />
     <button className="secondary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
     {current ? <button type="button" className="text-button" disabled={busy} onClick={() => save(true)}>Remove</button> : null}
@@ -210,7 +213,7 @@ export default function Admin({ member, authReady, access, onPublished }) {
               <p>{item.phone}</p>
               <small>Submitted by {item.submittedEmail || 'unknown account'}</small>
               {item.description ? <p>{item.description}</p> : null}
-              {item.roadDistance?.meters ? <p>🛣 {item.roadDistance.meters} m from the main road{item.roadDistance.road ? ` (${item.roadDistance.road})` : ''}</p> : null}
+              {item.roadDistance?.meters ? <p>🛣 {formatRoad(item.roadDistance)}</p> : null}
               {item.photos?.length ? <div className="admin-photos">{item.photos.map((src) => <a key={src} href={src} target="_blank" rel="noreferrer"><img src={src} alt="" loading="lazy" /></a>)}</div> : null}
               <PinEditor item={item} member={member} onSaved={async (text) => { setMessage(text); await load(); await onPublished?.() }} onError={setError} />
             </div>

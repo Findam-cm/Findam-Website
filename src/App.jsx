@@ -725,8 +725,15 @@ function ListProperty({ member, go, onMember, isAdmin }) {
         <label>Bathrooms<input name="baths" type="number" inputMode="numeric" min="0" max="50" placeholder="e.g. 1" /></label>
         <label>Size (m², optional)<input name="size" type="number" inputMode="numeric" min="1" max="100000" placeholder="e.g. 80" /></label>
       </div>
-      <label>Distance to the main road (metres, optional)<input name="roadMeters" type="number" inputMode="numeric" min="1" max="20000" placeholder="e.g. 150" /></label>
-      <label>Name of that road (optional)<input name="roadName" maxLength="80" placeholder="e.g. Commercial Avenue" /></label>
+      <fieldset className="road-fields span-2">
+        <legend>How far is the home from the main road?</legend>
+        <div className="trio">
+          <label>Distance (metres)<input name="roadMeters" type="number" inputMode="numeric" required min="1" max="20000" placeholder="e.g. 5" /></label>
+          <label>Walk (minutes, about)<input name="roadMinutes" type="number" inputMode="numeric" required min="1" max="300" placeholder="e.g. 3" /></label>
+          <label>Road name (optional)<input name="roadName" maxLength="80" placeholder="e.g. Commercial Avenue" /></label>
+        </div>
+        <small>Shown as “5 m · 3 min walk from the main road”. Measure from the nearest main (tarred) road to the house gate.</small>
+      </fieldset>
       <label className="span-2">Description (optional)<textarea name="description" maxLength="600" placeholder="Water, light, parking, who it suits…" /></label>
       <label className="span-2">Phone number<input name="phone" required type="tel" inputMode="tel" placeholder="+237 6XX XXX XXX" /><small>Only shown to members who open the contact.</small></label>
       <label className="photo-upload">Property photos<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={addPhotos} /><span>{preparing ? 'Preparing your photos…' : 'Upload up to 6 photos. They are shown whole, exactly as you took them, upright or sideways.'}</span></label>

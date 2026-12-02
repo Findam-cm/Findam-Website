@@ -177,7 +177,7 @@ async function createListing(request, bucket, user, env, formData) {
   const size = wholeNumber(form.get('size'), 100000)
   const details = String(form.get('description') || '').trim().slice(0, 600)
   const chosenCategory = CATEGORIES[form.get('category')] ? String(form.get('category')) : null
-  const road = readRoadDistance(form.get('roadMeters'), form.get('roadName'))
+  const road = readRoadDistance(form.get('roadMeters'), form.get('roadMinutes'), form.get('roadName'), true)
   if (road.error) return json({ error: road.error }, 400, request, env)
   const catalog = await readCatalog(bucket)
   const knownCity = catalog.cities.includes(city)
@@ -641,7 +641,7 @@ export default {
       if (!user) return fail({ error: 'Sign in to update a listing.' }, 401)
       if (!isAdmin(user, env)) return fail({ error: 'Only an admin can change the distance from the road.' }, 403)
       const body = await request.json().catch(() => ({}))
-      const road = body.clear ? { value: null } : readRoadDistance(body.meters, body.road)
+      const road = body.clear ? { value: null } : readRoadDistance(body.meters, body.minutes, body.road)
       if (road.error) return fail({ error: road.error }, 400)
       if (!body.clear && !road.value) return fail({ error: 'Enter the distance in metres.' }, 400)
       const saved = await withCatalog(async () => {

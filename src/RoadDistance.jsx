@@ -5,12 +5,20 @@ import { MomoPay, MomoWaiting } from './MomoPay.jsx'
 // { active, distances: { [listingId]: { meters, road } } } for the road-distance add-on.
 export const RoadContext = createContext({ active: false, distances: {} })
 
+function lengthText(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m)} m`
+}
+
+// Walking minutes given by the landlord; older entries without them get an estimate (about 80 m a minute).
+export function walkMinutes(distance) {
+  return distance?.minutes || Math.max(1, Math.round((distance?.meters || 0) / 80))
+}
+
+// e.g. "5 m · 3 min walk from the main road (Commercial Avenue)"
 export function formatRoad(distance) {
   if (!distance?.meters) return ''
-  const m = distance.meters
-  const length = m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m)} m`
-  const walk = Math.max(1, Math.round(m / 80))
-  return `${length} from the main road · about ${walk} min walk${distance.road ? ` (${distance.road})` : ''}`
+  const w = walkMinutes(distance)
+  return `${lengthText(distance.meters)} · ${w} ${w === 1 ? 'minute' : 'minutes'} walk from the main road${distance.road ? ` (${distance.road})` : ''}`
 }
 
 // Small label used on listing cards and the property page.
@@ -19,7 +27,7 @@ export function RoadChip({ listingId, detail = false }) {
   if (!road.active) return null
   const distance = road.distances[String(listingId)]
   if (!distance) return detail ? <span className="road-chip none">Distance from road not measured yet</span> : null
-  return <span className="road-chip" title="Distance from the main road">🛣 {detail ? formatRoad(distance) : `${distance.meters >= 1000 ? `${(distance.meters / 1000).toFixed(1)} km` : `${distance.meters} m`} to road`}</span>
+  return <span className="road-chip" title="Distance from the main road">🛣 {detail ? formatRoad(distance) : `${lengthText(distance.meters)} · ${walkMinutes(distance)} min walk from road`}</span>
 }
 
 // The question asked before a visitor sees listings, and the separate 1,000 FCFA payment.

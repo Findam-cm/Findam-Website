@@ -120,6 +120,24 @@ async function ensureTables(sql, databaseUrl) {
       PRIMARY KEY (pass_id, listing_id)
     )
   `
+  // Road-distance add-on: a separate charge with its own table, never mixed with access passes.
+  await sql`
+    CREATE TABLE IF NOT EXISTS road_passes (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id text NOT NULL,
+      user_email text NOT NULL,
+      amount int NOT NULL,
+      hours int NOT NULL,
+      status text NOT NULL DEFAULT 'pending',
+      trx text UNIQUE NOT NULL,
+      service text NOT NULL,
+      payer_phone text NOT NULL,
+      last_error text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      paid_at timestamptz,
+      expires_at timestamptz
+    )
+  `
   await sql`
     CREATE TABLE IF NOT EXISTS referral_rewards (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -328,6 +346,46 @@ export async function settlePass(databaseUrl, id, outcome, message) {
         WHERE id = ${String(id)} AND status = 'pending'
         RETURNING ${sql.unsafe(PASS_COLUMNS)}`
       : await sql`UPDATE access_passes SET last_error = ${String(message || '').slice(0, 300)} WHERE id = ${String(id)} AND status = 'pending' RETURNING ${sql.unsafe(PASS_COLUMNS)}`
+  return rows[0] || null
+}
+
+// ---- Road-distance add-on (separate from access passes) ----
+const ROAD_COLUMNS = 'id, user_id, user_email, amount, hours, status, trx, service, payer_phone, last_error, created_at, paid_at, expires_at'
+
+export async function activeRoadPass(databaseUrl, userId) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = await sql`SELECT ${sql.unsafe(ROAD_COLUMNS)} FROM road_passes WHERE user_id = ${userId} AND status = 'active' AND expires_at > now() ORDER BY expires_at DESC LIMIT 1`
+  return rows[0] || null
+}
+
+export async function latestRoadPass(databaseUrl, userId) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = await sql`SELECT ${sql.unsafe(ROAD_COLUMNS)} FROM road_passes WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1`
+  return rows[0] || null
+}
+
+export async function createRoadPass(databaseUrl, input) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = await sql`
+    INSERT INTO road_passes (user_id, user_email, amount, hours, trx, service, payer_phone)
+    VALUES (${input.userId}, ${input.email}, ${input.amount}, ${input.hours}, ${input.trx}, ${input.service}, ${input.phone})
+    RETURNING ${sql.unsafe(ROAD_COLUMNS)}
+  `
+  return rows[0]
+}
+
+// pending -> active (the 48 hours start at payment) | failed. Guarded so it is activated once.
+export async function settleRoadPass(databaseUrl, id, outcome, message) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = outcome === 'active'
+    ? await sql`UPDATE road_passes SET status = 'active', paid_at = now(), expires_at = now() + make_interval(hours => hours), last_error = NULL WHERE id = ${String(id)} AND status = 'pending' RETURNING ${sql.unsafe(ROAD_COLUMNS)}`
+    : outcome === 'failed'
+      ? await sql`UPDATE road_passes SET status = 'failed', last_error = ${String(message || '').slice(0, 300)} WHERE id = ${String(id)} AND status = 'pending' RETURNING ${sql.unsafe(ROAD_COLUMNS)}`
+      : await sql`UPDATE road_passes SET last_error = ${String(message || '').slice(0, 300)} WHERE id = ${String(id)} AND status = 'pending' RETURNING ${sql.unsafe(ROAD_COLUMNS)}`
   return rows[0] || null
 }
 

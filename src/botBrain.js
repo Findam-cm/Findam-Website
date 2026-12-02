@@ -20,6 +20,12 @@ const TOPICS = [
     reply: () => 'You’re welcome! Ask me anything else about Findam.',
   },
   {
+    id: 'road',
+    strong: [/\broads?\b/, /\btarr?(ed)?\b/, /goudron/, /distance (from|to)/, /how far/, /(road|distance).*(pass|fee|cost|price|how much|pay|extra|separate|include)/, /(walk|walking) (time|distance)/],
+    words: [/\bdistance\b/, /\bfar\b/],
+    reply: (c) => `“Distance from the main road” is an optional extra that costs ${n.format(c.roadFee)} FCFA, separate from the access pass. When you open Findam we ask if you want it. If you say yes and pay with MTN or Orange Money, every listing shows how far it is from the main road, with the walking time, for ${c.roadHours} hours from your payment. If you say no, no listing shows it. It is all or nothing, not chosen per home, and you can still add it later from any home or your Account page.`,
+  },
+  {
     id: 'expiry',
     strong: [/expir/, /locked again/, /lock(s|ed)? again/, /after (24|48)/, /pass (ended|ends|finished|over)/, /how long/, /(pass|access) last/],
     words: [],
@@ -151,12 +157,12 @@ const TOPICS = [
   },
 ]
 
-const FALLBACK = 'I can help with finding a home, prices, the access pass, payments with MTN or Orange Money, exact locations, listing a property, alerts and the referral programme. Could you ask in a few more words?'
+const FALLBACK = 'I can help with finding a home, prices, the access pass, the distance-from-road extra, payments with MTN or Orange Money, exact locations, listing a property, alerts and the referral programme. Could you ask in a few more words?'
 
 export function answer(question, context = {}) {
   const fees = { room: 10000, studio: 15000, apartment: 20000, ...(context.fees || {}) }
   if (context.fee && !context.fees) fees.room = context.fee
-  const c = { fee: fees.room, fees, hours: context.hours || 48, homes: context.homes || 4 }
+  const c = { fee: fees.room, fees, hours: context.hours || 48, homes: context.homes || 4, roadFee: context.roadFee || 1000, roadHours: context.roadHours || 48 }
   const q = String(question || '').toLowerCase().normalize('NFC').replace(/\s+/g, ' ').trim()
   if (!q) return { id: 'empty', text: FALLBACK }
   let best = null

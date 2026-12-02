@@ -5,6 +5,8 @@ import { applicationStatus, mesombConfigured } from './mesomb.js'
 import { landlordView, refreshReward, startCollect, startPayout } from './rewards.js'
 import { buyPass, passSettings, passSummary, passView, refreshPass, upgradePass } from './passes.js'
 import { CATEGORIES, listingCategory } from '../src/category.js'
+import { buyRoadPass, readRoadDistance, refreshRoadPass, roadSettings, roadView } from './roadpass.js'
+import { activeRoadPass, latestRoadPass } from './db.js'
 import { allowedOrigins, isAdmin, requireUser } from './session.js'
 import { EMPTY_FILTERS, describeFilters, matchesFilters } from '../src/filters.js'
 
@@ -43,7 +45,8 @@ function isPublicListing(listing) {
 }
 
 function publicListing(listing) {
-  const { phone, submittedBy, submittedEmail, visitConfirmedBy, ...visible } = listing
+  // roadDistance is part of the paid road-distance add-on, served only by /api/road-distances.
+  const { phone, submittedBy, submittedEmail, visitConfirmedBy, roadDistance, ...visible } = listing
   if (SAMPLE_IDS.has(String(listing.id))) visible.sample = true
   visible.available = listing.available !== false
   visible.category = listingCategory(listing)
@@ -187,6 +190,8 @@ async function createListing(request, bucket, user, env, formData) {
   const size = wholeNumber(form.get('size'), 100000)
   const details = String(form.get('description') || '').trim().slice(0, 600)
   const chosenCategory = CATEGORIES[form.get('category')] ? String(form.get('category')) : null
+  const road = readRoadDistance(form.get('roadMeters'), form.get('roadName'))
+  if (road.error) return json({ error: road.error }, 400, request, env)
   const catalog = await readCatalog(bucket)
   const knownCity = catalog.cities.includes(city)
   if (!title || !knownCity || !TYPES.includes(type) || !neighbourhood || phone.length < 8 || !price) {
@@ -266,6 +271,7 @@ async function createListing(request, bucket, user, env, formData) {
       submittedEmail: user.email,
       description: details || `${title} in ${neighbourhood}, ${city}.`,
       category: chosenCategory || listingCategory({ title, description: details, beds, type }),
+      roadDistance: road.value,
       createdAt: new Date().toISOString(),
     })
     await writeCatalog(bucket, latest)
@@ -581,6 +587,68 @@ export default {
         .filter((item) => item.status === 'pending')
         .map(({ phone, submittedBy, ...item }) => ({ ...item, phone, submittedBy }))
       return fail({ listings })
+    }
+
+    // ---- Road-distance add-on (separate charge) ----
+    if (url.pathname === '/api/road-pass' && (request.method === 'GET' || request.method === 'POST')) {
+      const settings = roadSettings(env)
+      const user = await requireUser(request, env)
+      const catalog = await readCatalog(env.LISTINGS)
+      const measured = [...catalog.listings, ...catalog.submissions].filter((item) => isPublicListing(item) && item.available !== false && item.roadDistance).length
+      if (request.method === 'GET') {
+        if (!user || !env.DATABASE_URL) return fail({ ...settings, measured, configured: mesombConfigured(env), active: null, pending: null, admin: false })
+        let latest = await latestRoadPass(env.DATABASE_URL, user.id)
+        if (latest?.status === 'pending') latest = await refreshRoadPass(env, env.DATABASE_URL, latest)
+        const active = await activeRoadPass(env.DATABASE_URL, user.id)
+        return fail({ ...settings, measured, configured: mesombConfigured(env), admin: isAdmin(user, env), active: roadView(active), pending: latest?.status === 'pending' ? roadView(latest) : null, lastFailed: latest?.status === 'failed' ? roadView(latest) : null })
+      }
+      if (!user) return fail({ error: 'Sign in to add the distance from the road.' }, 401)
+      if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
+      const body = await request.json().catch(() => ({}))
+      const bought = await buyRoadPass(env, env.DATABASE_URL, user, { service: String(body.service || '').toUpperCase(), phone: body.phone })
+      if (bought.error) return fail({ error: bought.error, pass: roadView(bought.pass) }, bought.status)
+      return fail({ ...settings, pass: roadView(bought.pass) })
+    }
+
+    // Every listing's distance from the road, only with an active road-distance add-on (admins always).
+    if (url.pathname === '/api/road-distances' && request.method === 'GET') {
+      const user = await requireUser(request, env)
+      if (!user) return fail({ error: 'Sign in first.', locked: true }, 401)
+      const admin = isAdmin(user, env)
+      let pass = null
+      if (!admin) {
+        if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
+        pass = await activeRoadPass(env.DATABASE_URL, user.id)
+        if (!pass) return fail({ error: 'Add the distance from the road to see it.', locked: true, ...roadSettings(env) }, 402)
+      }
+      const catalog = await readCatalog(env.LISTINGS)
+      const distances = {}
+      for (const item of [...catalog.listings, ...catalog.submissions]) {
+        if ((admin || isPublicListing(item)) && item.roadDistance) distances[String(item.id)] = item.roadDistance
+      }
+      return fail({ distances, expiresAt: pass?.expires_at || null })
+    }
+
+    // Admin sets or clears a listing's distance from the main road.
+    const roadMatch = url.pathname.match(/^\/api\/admin\/listings\/([^/]+)\/road$/)
+    if (roadMatch && request.method === 'POST') {
+      const user = await requireUser(request, env)
+      if (!user) return fail({ error: 'Sign in to update a listing.' }, 401)
+      if (!isAdmin(user, env)) return fail({ error: 'Only an admin can change the distance from the road.' }, 403)
+      const body = await request.json().catch(() => ({}))
+      const road = body.clear ? { value: null } : readRoadDistance(body.meters, body.road)
+      if (road.error) return fail({ error: road.error }, 400)
+      if (!body.clear && !road.value) return fail({ error: 'Enter the distance in metres.' }, 400)
+      const saved = await withCatalog(async () => {
+        const catalog = await readCatalog(env.LISTINGS)
+        const listing = findListing(catalog, decodeURIComponent(roadMatch[1]))
+        if (!listing) return null
+        listing.roadDistance = road.value
+        await writeCatalog(env.LISTINGS, catalog)
+        return listing
+      })
+      if (!saved) return fail({ error: 'That listing was not found.' }, 404)
+      return fail({ ok: true, id: String(saved.id), roadDistance: saved.roadDistance })
     }
 
     // Admin sets a listing's category (decides which access pass level can unlock it).

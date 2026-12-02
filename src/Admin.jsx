@@ -50,7 +50,33 @@ function PinEditor({ item, member, onSaved, onError }) {
   </div>
 }
 
+// Distance from the main road (shown only to visitors who pay the separate road-distance add-on).
+function RoadEditor({ item, current, member, onSaved, onError }) {
+  const [meters, setMeters] = useState(current?.meters ? String(current.meters) : '')
+  const [road, setRoad] = useState(current?.road || '')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setMeters(current?.meters ? String(current.meters) : ''); setRoad(current?.road || '') }, [current?.meters, current?.road])
+  const save = async (clear) => {
+    setBusy(true)
+    onError('')
+    try {
+      const response = await fetch(`/api/admin/listings/${encodeURIComponent(item.id)}/road`, { method: 'POST', headers: authHeadersFor(member), body: JSON.stringify(clear ? { clear: true } : { meters, road }) })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || 'The distance could not be saved.')
+      await onSaved(clear ? `Distance from the road removed for "${item.title}".` : `"${item.title}" is ${payload.roadDistance?.meters} m from the main road.`)
+    } catch (saveError) { onError(saveError.message) } finally { setBusy(false) }
+  }
+  return <form className="road-edit" onSubmit={(event) => { event.preventDefault(); save(false) }}>
+    <span>🛣 Distance from the main road (paid add-on)</span>
+    <input type="number" inputMode="numeric" min="1" max="20000" required value={meters} onChange={(event) => setMeters(event.target.value)} placeholder="metres" aria-label="Metres to the main road" />
+    <input maxLength="80" value={road} onChange={(event) => setRoad(event.target.value)} placeholder="Road name (optional)" aria-label="Road name" />
+    <button className="secondary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+    {current ? <button type="button" className="text-button" disabled={busy} onClick={() => save(true)}>Remove</button> : null}
+  </form>
+}
+
 export default function Admin({ member, authReady, access, onPublished }) {
+  const [roadDistances, setRoadDistances] = useState({})
   const [referrals, setReferrals] = useState([])
   const [listings, setListings] = useState([])
   const [published, setPublished] = useState([])
@@ -80,6 +106,7 @@ export default function Admin({ member, authReady, access, onPublished }) {
       setReferrals(referralPayload.referrals || [])
       setListings(listingPayload.listings || [])
       setPublished(publicPayload.listings || [])
+      fetch('/api/road-distances', { headers }).then((response) => response.ok ? response.json() : {}).then((payload) => setRoadDistances(payload.distances || {})).catch(() => {})
       setRefreshKey((n) => n + 1)
     } catch (loadError) {
       setError(loadError.message || 'The admin dashboard could not be loaded.')
@@ -184,6 +211,7 @@ export default function Admin({ member, authReady, access, onPublished }) {
               <p>{item.phone}</p>
               <small>Submitted by {item.submittedEmail || 'unknown account'}</small>
               {item.description ? <p>{item.description}</p> : null}
+              {item.roadDistance?.meters ? <p>🛣 {item.roadDistance.meters} m from the main road{item.roadDistance.road ? ` (${item.roadDistance.road})` : ''}</p> : null}
               {item.photos?.length ? <div className="admin-photos">{item.photos.map((src) => <a key={src} href={src} target="_blank" rel="noreferrer"><img src={src} alt="" loading="lazy" /></a>)}</div> : null}
               <PinEditor item={item} member={member} onSaved={async (text) => { setMessage(text); await load(); await onPublished?.() }} onError={setError} />
             </div>
@@ -219,6 +247,7 @@ export default function Admin({ member, authReady, access, onPublished }) {
               <p>{item.neighbourhood}, {item.city} · {priceLine(item)}</p>
               <span className={`status-pill ${item.available === false ? 'taken' : 'live'}`}>{item.available === false ? 'Taken' : 'Available'}</span>
               <PinEditor item={item} member={member} onSaved={async (text) => { setMessage(text); await load(); await onPublished?.() }} onError={setError} />
+              <RoadEditor item={item} current={roadDistances[String(item.id)]} member={member} onSaved={async (text) => { setMessage(text); await load(); await onPublished?.() }} onError={setError} />
               <label className="category-edit">Kind of home (decides the pass price)
                 <select value={item.category || 'room'} disabled={busy === `cat-${item.id}`} onChange={async (event) => {
                   const category = event.target.value

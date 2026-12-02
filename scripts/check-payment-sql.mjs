@@ -74,6 +74,15 @@ try {
   await step('after expiry nothing can be unlocked', unlock, ['qa-user', 'h6'], (rows) => rows.length === 0)
   await step('after expiry no active pass remains', "SELECT id FROM access_passes WHERE user_id = 'qa-user' AND status = 'active' AND expires_at > now()", [], (rows) => rows.length === 0)
 
+  // Road-distance add-on: its own table, same statements as worker/db.js.
+  await step('create road_passes', `CREATE TABLE IF NOT EXISTS road_passes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id text NOT NULL, user_email text NOT NULL, amount int NOT NULL, hours int NOT NULL, status text NOT NULL DEFAULT 'pending', trx text UNIQUE NOT NULL, service text NOT NULL, payer_phone text NOT NULL, last_error text, created_at timestamptz NOT NULL DEFAULT now(), paid_at timestamptz, expires_at timestamptz)`)
+  const rp = await step('insert road add-on (1,000 FCFA, 48 h)', "INSERT INTO road_passes (user_id, user_email, amount, hours, trx, service, payer_phone) VALUES ('qa-road','qr@example.com',1000,48,'rdqa'||extract(epoch from now()),'MTN','677000000') RETURNING id", [], (rows) => rows.length === 1)
+  const activateRoad = "UPDATE road_passes SET status = 'active', paid_at = now(), expires_at = now() + make_interval(hours => hours), last_error = NULL WHERE id = $1 AND status = 'pending' RETURNING round(extract(epoch from (expires_at - now())) / 3600) AS h"
+  await step('road add-on runs 48 h from payment', activateRoad, [rp[0]?.id], (rows) => Number(rows[0]?.h) === 48)
+  await step('road add-on cannot be activated twice', activateRoad, [rp[0]?.id], (rows) => rows.length === 0)
+  await step('active road add-on lookup', "SELECT id FROM road_passes WHERE user_id = 'qa-road' AND status = 'active' AND expires_at > now() ORDER BY expires_at DESC LIMIT 1", [], (rows) => rows.length === 1)
+  await step('road add-on is not an access pass', "SELECT count(*)::int AS n FROM access_passes WHERE user_id = 'qa-road'", [], (rows) => rows[0].n === 0)
+
   const ref = await step('insert test referral', "INSERT INTO referrals (user_id, user_email, kind, contact_name, phone, phone_key, city, neighbourhood, detail, credits, referrer_phone) VALUES ('qa-user','qa@example.com','landlord','QA Landlord','+237 677 999 888','237677999888','Buea','Molyko','',0,'699111222') RETURNING id", [], (rows) => rows.length === 1)
   await client.query("UPDATE referrals SET status = 'accepted' WHERE id = $1", [ref[0]?.id])
   await step('match landlord by phone (with and without 237)', "SELECT id FROM referrals WHERE kind = 'landlord' AND status = 'accepted' AND (phone_key = $1 OR phone_key = $2 OR right(phone_key, 9) = $3) ORDER BY created_at ASC LIMIT 1", ['677999888', '237677999888', '677999888'], (rows) => rows[0]?.id === ref[0]?.id)

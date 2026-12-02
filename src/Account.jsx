@@ -30,7 +30,7 @@ function friendlyError(error, mode) {
   return text || (mode === 'signup' ? 'Your account could not be created. Try again.' : 'Sign in failed. Try again.')
 }
 
-export default function Account({ member, onMember, referralCount, savedCount, alertCount, go, passInfo, passLeft, onUnlock, listings, onOpenListing }) {
+export default function Account({ member, onMember, referralCount, savedCount, alertCount, go, passInfo, passLeft, onUnlock, listings, onOpenListing, roadInfo, roadLeft, onAddRoad }) {
   const [loading, setLoading] = useState(true)
   const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('token') || '')
   const [mode, setMode] = useState(initialMode)
@@ -168,6 +168,15 @@ export default function Account({ member, onMember, referralCount, savedCount, a
         {active && active.slotsLeft > 0 ? null : <button className="primary" onClick={() => onUnlock({})}>{active ? 'Get a new pass' : 'Get a pass'} · from {formatFcfa(passInfo?.fees?.room || passInfo?.fee || 10000)}</button>}
       </div>
     })()}
+    {roadInfo && !roadInfo.admin ? <div className={`pass-card road-card${roadLeft ? ' on' : ''}`}>
+      <div>
+        <b>{roadLeft ? `🛣 Distance from road on · ${roadLeft} left` : '🛣 Distance from the main road (optional extra)'}</b>
+        <p>{roadLeft
+          ? 'Every listing shows how far it is from the main road, with the walking time. This is a separate charge from the access pass.'
+          : `For ${formatFcfa(roadInfo.fee || 1000)}, every listing shows its distance from the main road for ${roadInfo.hours || 48} hours from payment. Separate from the access pass.`}</p>
+      </div>
+      {roadLeft ? null : <button className="secondary" onClick={onAddRoad}>Add it · {formatFcfa(roadInfo.fee || 1000)}</button>}
+    </div> : null}
     <div className="stat-grid">
       <button type="button" className="stat" onClick={() => go('refer')}><strong>{referralCount ?? 0}</strong><span>Landlords referred</span><small>Referral programme</small></button>
       <button type="button" className="stat" onClick={() => go('saved')}><strong>{savedCount}</strong><span>Saved homes</span><small>Your shortlist</small></button>

@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect } from 'react'
 // Ids of the homes the member has unlocked with their access pass (shown as a badge on cards).
 export const UnlockedContext = createContext(new Set())
 import { FullPhoto } from './Gallery.jsx'
+import { RoadChip } from './RoadDistance.jsx'
 
 // Listing photo shown whole (never cropped), with the house icon if the image cannot load.
 export function Photo({ src, alt = '' }) {
@@ -72,6 +73,7 @@ export function ListingCard({ listing, onOpen, saved, onSave }) {
         <p>{listing.neighbourhood}, {listing.city}</p>
         <strong className="price">{priceLine(listing)}</strong>
         {listing.period === 'year' ? <small className="price-note">About {formatFcfa(listing.price / 12)} a month</small> : null}
+        <RoadChip listingId={listing.id} />
         <div className="meta">
           <span>{listing.type}</span>
           {listing.beds ? <span>{listing.beds} {listing.beds === 1 ? 'bed' : 'beds'}</span> : null}

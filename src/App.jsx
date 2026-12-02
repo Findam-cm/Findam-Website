@@ -11,6 +11,7 @@ import PayReward from './PayReward.jsx'
 import { PassModal, timeLeft, useClock } from './AccessPass.jsx'
 import { answer } from './botBrain.js'
 import { CATEGORIES, listingCategory } from './category.js'
+import { RoadChip, RoadContext, RoadPrompt } from './RoadDistance.jsx'
 import { authClient } from './auth.js'
 import { Link, ListingCard, Modal, PriceInput, UnlockedContext, statusBadge } from './ui.jsx'
 import { filtersFromSearch, filtersToSearch, homesLink, isAvailable, matchesFilters, sortListings } from './filters.js'
@@ -109,6 +110,9 @@ function App() {
   const [referralCount, setReferralCount] = useState(0)
   const [passInfo, setPassInfo] = useState(null)
   const [passModal, setPassModal] = useState(false)
+  const [roadInfo, setRoadInfo] = useState(null)
+  const [roadDistances, setRoadDistances] = useState({})
+  const [roadPrompt, setRoadPrompt] = useState(null)
   const [authReady, setAuthReady] = useState(false)
   const [adminAccess, setAdminAccess] = useState('checking')
   const [alertsData, setAlertsData] = useState({ alerts: [], unread: 0, loading: false, error: '' })
@@ -177,6 +181,40 @@ function App() {
   useEffect(() => { if (authReady) loadPass() }, [authReady, member?.token, loadPass])
   const passClock = useClock(passInfo?.active?.expiresAt, () => { loadPass(); setToast({ text: 'Your access pass has ended. All homes are locked again.', long: true }) })
   const passLeft = timeLeft(passInfo?.active?.expiresAt, passClock)
+  // Road-distance add-on: its own status, its own 48-hour clock, separate from the access pass.
+  const loadRoad = useCallback(async () => {
+    try {
+      const response = await fetch('/api/road-pass', { headers: authHeadersFor(member) })
+      const payload = await response.json().catch(() => null)
+      if (response.ok && payload) setRoadInfo(payload)
+    } catch {}
+  }, [member?.token])
+  useEffect(() => { if (authReady) loadRoad() }, [authReady, member?.token, loadRoad])
+  const roadClock = useClock(roadInfo?.active?.expiresAt, () => { loadRoad(); setToast({ text: 'Your road-distance add-on has ended. Distances are hidden again.', long: true }) })
+  const roadLeft = timeLeft(roadInfo?.active?.expiresAt, roadClock)
+  const roadOn = Boolean(member && (roadInfo?.admin || roadLeft))
+  useEffect(() => {
+    if (!roadOn) { setRoadDistances({}); return undefined }
+    let ignore = false
+    fetch('/api/road-distances', { headers: authHeadersFor(member) })
+      .then((response) => response.ok ? response.json() : { distances: {} })
+      .then((payload) => { if (!ignore) setRoadDistances(payload.distances || {}) })
+      .catch(() => {})
+    return () => { ignore = true }
+  }, [roadOn, member?.token, roadInfo?.active?.expiresAt])
+  const roadContext = useMemo(() => ({ active: roadOn, distances: roadDistances }), [roadOn, roadDistances])
+  // Ask once per visit, before listings are shown, if at least one home has a measured distance.
+  const readChoice = () => { try { return sessionStorage.getItem('findam-road-choice') || '' } catch { return '' } }
+  const saveChoice = (value) => { try { sessionStorage.setItem('findam-road-choice', value) } catch {} }
+  useEffect(() => {
+    if (!roadInfo || roadOn || roadPrompt || passModal) return
+    if (!['home', 'listings', 'detail', 'saved', 'alerts'].includes(page)) return
+    const choice = readChoice()
+    if (choice === 'yes-after-signin' && member) { setRoadPrompt({ startAtPay: true }); return }
+    if (choice || !(roadInfo.measured > 0)) return
+    setRoadPrompt({ startAtPay: false })
+  }, [roadInfo, roadOn, page, member?.token])
+
   const unlockedIds = useMemo(() => new Set(passLeft ? (passInfo?.active?.homes || []) : []), [passInfo?.active?.homes?.join('|'), Boolean(passLeft)])
 
   const loadAlerts = useCallback(async () => {
@@ -346,22 +384,37 @@ function App() {
         <button className="menu" onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen} aria-controls="site-nav" aria-label={menuOpen ? 'Close menu' : 'Open menu'}><MenuIcon open={menuOpen} /></button>
       </div>
     </div></header>
-    <UnlockedContext.Provider value={unlockedIds}><main id="main">
+    <RoadContext.Provider value={roadContext}><UnlockedContext.Provider value={unlockedIds}><main id="main">
       {page === 'home' && <Home listings={liveListings} filters={filters} update={updateFilters} search={() => go('listings')} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} go={go} navigate={navigate} />}
       {page === 'listings' && <Listings results={results} filters={filters} update={updateFilters} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} onAlert={createAlert} alertState={alertState} />}
-      {page === 'detail' && <Detail listing={selected} loaded={catalogLoaded} all={liveListings} back={backToListings} member={member} go={go} navigate={navigate} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} passInfo={passInfo} passLeft={passLeft} onUnlock={(options) => setPassModal(options || {})} onPassChange={(active) => setPassInfo((current) => ({ ...(current || {}), active }))} />}
+      {page === 'detail' && <Detail listing={selected} loaded={catalogLoaded} all={liveListings} back={backToListings} member={member} go={go} navigate={navigate} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} passInfo={passInfo} passLeft={passLeft} onUnlock={(options) => setPassModal(options || {})} onPassChange={(active) => setPassInfo((current) => ({ ...(current || {}), active }))} roadInfo={roadInfo} roadActive={roadOn} onAddRoad={() => { if (!member) { saveChoice('yes-after-signin'); go('account') } else setRoadPrompt({ startAtPay: true }) }} />}
       {page === 'agents' && <Agents navigate={navigate} />}
       {page === 'list' && <ListProperty member={member} go={go} onMember={setMember} isAdmin={adminAccess === 'admin'} />}
       {page === 'workflow' && <Workflow go={go} />}
       {page === 'saved' && <Saved listings={liveListings.filter((listing) => savedIds.includes(listing.id))} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} go={go} />}
-      {page === 'account' && <Account member={member} onMember={setMember} referralCount={referralCount} savedCount={savedIds.length} alertCount={alertsData.alerts.length} go={go} passInfo={passInfo} passLeft={passLeft} onUnlock={(options) => setPassModal(options || {})} listings={liveListings} onOpenListing={showListing} />}
+      {page === 'account' && <Account member={member} onMember={setMember} referralCount={referralCount} savedCount={savedIds.length} alertCount={alertsData.alerts.length} go={go} passInfo={passInfo} passLeft={passLeft} onUnlock={(options) => setPassModal(options || {})} listings={liveListings} onOpenListing={showListing} roadInfo={roadInfo} roadLeft={roadLeft} onAddRoad={() => setRoadPrompt({ startAtPay: true })} />}
       {page === 'refer' && <Refer member={member} go={go} />}
       {page === 'admin' && <Admin member={member} authReady={authReady} access={adminAccess} onPublished={refreshPublicListings} />}
       {page === 'notfound' && <section className="shell section narrow not-found"><p className="kicker">ERROR 404</p><h1 className="page-title">This page does not exist</h1><p className="lead">The link may be old or mistyped. Try one of these instead.</p><div className="empty-actions left"><Link to="/homes" navigate={navigate} className="primary">Browse homes</Link><Link to="/" navigate={navigate} className="secondary">Go to the home page</Link></div></section>}
       {page === 'pay' && <PayReward navigate={navigate} />}
       {page === 'alerts' && <Notifications member={member} data={alertsData} onSeen={markSeen} onDelete={deleteAlert} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} navigate={navigate} go={go} />}
-    </main></UnlockedContext.Provider>
-    <HelpBot go={go} navigate={navigate} passInfo={passInfo} />
+    </main></UnlockedContext.Provider></RoadContext.Provider>
+    {roadPrompt ? <RoadPrompt
+      member={member}
+      settings={roadInfo}
+      startAtPay={roadPrompt.startAtPay}
+      onDecline={() => { saveChoice('no'); setRoadPrompt(null) }}
+      onClose={() => { if (!readChoice() || readChoice() === 'yes-after-signin') saveChoice('later'); setRoadPrompt(null) }}
+      onSignIn={() => { saveChoice('yes-after-signin'); setRoadPrompt(null); setToast({ text: 'Create a free account or sign in, then pay for the road distances.', long: true }); go('account') }}
+      onActive={(data) => {
+        saveChoice('yes')
+        setRoadPrompt(null)
+        loadRoad()
+        if (data?.active) setRoadInfo((current) => ({ ...(current || {}), active: data.active, pending: null }))
+        setToast({ text: `Done. Every listing now shows its distance from the main road for ${roadInfo?.hours || 48} hours.`, long: true })
+      }}
+    /> : null}
+    <HelpBot go={go} navigate={navigate} passInfo={passInfo} roadInfo={roadInfo} />
     <Toast toast={toast} onClose={() => setToast(null)} />
     {passModal && member ? <PassModal member={member} settings={passInfo} minTier={passModal.minTier} mode={passModal.mode} upgradeFrom={passModal.upgradeFrom} onClose={() => setPassModal(false)} onActive={(data) => {
       setPassModal(false)
@@ -444,7 +497,7 @@ function Trust({ icon, title, text }) { return <div className="trust"><i aria-hi
 function Role({ icon, title, text, action, onClick }) { return <article className="role"><i aria-hidden="true">{icon}</i><div><h3>{title}</h3><p>{text}</p><button onClick={onClick}>{action} →</button></div></article> }
 function Step({ number, title, text }) { return <article><b>{number}</b><h3>{title}</h3><p>{text}</p></article> }
 
-function Detail({ listing, loaded, all, back, member, go, navigate, onOpen, savedIds, onSave, passInfo, passLeft, onUnlock, onPassChange }) {
+function Detail({ listing, loaded, all, back, member, go, navigate, onOpen, savedIds, onSave, passInfo, passLeft, onUnlock, onPassChange, roadInfo, roadActive, onAddRoad }) {
   const [details, setDetails] = useState(null)
   const [detailsError, setDetailsError] = useState('')
   const [showMap, setShowMap] = useState(false)
@@ -519,6 +572,7 @@ function Detail({ listing, loaded, all, back, member, go, navigate, onOpen, save
       <p className="kicker">{listing.type} · {listing.neighbourhood}, {listing.city}</p>
       <h1 className="page-title">{listing.title}</h1>
       <p className="lead">{listing.description}</p>
+      <div className="road-line">{roadActive ? <RoadChip listingId={listing.id} detail /> : roadInfo?.measured > 0 && !passInfo?.admin ? <button type="button" className="road-add" onClick={onAddRoad}>🛣 Add distance from the main road · {formatFcfa(roadInfo?.fee || 1000)} for {roadInfo?.hours || 48} h</button> : null}</div>
       <div className="facts"><span className="fact-category">{categoryName}</span>{listing.beds ? <span>{listing.beds} {listing.beds === 1 ? 'Bedroom' : 'Bedrooms'}</span> : null}{listing.baths ? <span>{listing.baths} {listing.baths === 1 ? 'Bathroom' : 'Bathrooms'}</span> : null}{listing.size ? <span>{listing.size} m²</span> : null}<span>{PERIODS[listing.period]?.long === 'sale price' ? 'For sale' : `Paid ${PERIODS[listing.period]?.long || ''}`}</span></div>
       <div className={`location-block${unlocked ? '' : ' locked'}`}>
         <div><h2>{unlocked ? 'Location' : '🔒 Location'}</h2><p>{!unlocked
@@ -658,7 +712,9 @@ function ListProperty({ member, go, onMember, isAdmin }) {
         <label>Bathrooms<input name="baths" type="number" inputMode="numeric" min="0" max="50" placeholder="e.g. 1" /></label>
         <label>Size (m², optional)<input name="size" type="number" inputMode="numeric" min="1" max="100000" placeholder="e.g. 80" /></label>
       </div>
-      <label className="span-2">Description (optional)<textarea name="description" maxLength="600" placeholder="Water, light, parking, distance to the main road, who it suits…" /></label>
+      <label>Distance to the main road (metres, optional)<input name="roadMeters" type="number" inputMode="numeric" min="1" max="20000" placeholder="e.g. 150" /></label>
+      <label>Name of that road (optional)<input name="roadName" maxLength="80" placeholder="e.g. Commercial Avenue" /></label>
+      <label className="span-2">Description (optional)<textarea name="description" maxLength="600" placeholder="Water, light, parking, who it suits…" /></label>
       <label className="span-2">Phone number<input name="phone" required type="tel" inputMode="tel" placeholder="+237 6XX XXX XXX" /><small>Only shown to members who open the contact.</small></label>
       <label className="photo-upload">Property photos<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={addPhotos} /><span>{preparing ? 'Preparing your photos…' : 'Upload up to 6 photos. They are shown whole, exactly as you took them, upright or sideways.'}</span></label>
       {photoNote && <p className="form-message warn span-2">{photoNote}</p>}
@@ -678,11 +734,11 @@ function Workflow({ go }) { return <section className="shell section"><p classNa
 
 function Saved({ listings, onOpen, savedIds, onSave, go }) { return <section className="shell section"><p className="kicker">YOUR SHORTLIST</p><h1 className="page-title">Saved properties</h1>{listings.length ? <div className="cards saved-grid">{listings.map((listing) => <ListingCard key={listing.id} listing={listing} onOpen={onOpen} saved={savedIds.includes(listing.id)} onSave={onSave} />)}</div> : <div className="empty"><h2>No saved homes yet</h2><p>Tap the heart on any home to keep it here.</p><button className="primary" onClick={() => go('listings')}>Browse verified listings</button></div>}</section> }
 
-function HelpBot({ go, navigate, passInfo }) {
+function HelpBot({ go, navigate, passInfo, roadInfo }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [messages, setMessages] = useState([{ from: 'bot', text: 'Hi! I am Findam Bot. Ask me about homes, prices, the access pass, paying with MTN or Orange Money, listing a property or the referral programme.' }])
-  const botReply = (text) => answer(text, { fee: passInfo?.fee, fees: passInfo?.fees, hours: passInfo?.hours, homes: passInfo?.homes }).text
+  const botReply = (text) => answer(text, { fee: passInfo?.fee, fees: passInfo?.fees, hours: passInfo?.hours, homes: passInfo?.homes, roadFee: roadInfo?.fee, roadHours: roadInfo?.hours }).text
   const sendMessage = (event) => { event.preventDefault(); const text = message.trim(); if (!text) return; setMessages((current) => [...current, { from: 'user', text }, { from: 'bot', text: botReply(text) }]); setMessage('') }
   const quickReply = (text) => setMessages((current) => [...current, { from: 'user', text }, { from: 'bot', text: botReply(text) }])
   return <div className="bot-widget">

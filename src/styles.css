@@ -633,6 +633,23 @@ nav a.active,nav a:hover,.text-button:hover,a.text-button:hover,.type-tabs butto
 .pass-level-note{margin:8px 0 0;color:#777;font-size:12px}
 .category-edit{display:flex;flex-direction:column;gap:4px;margin-top:8px;color:#555;font-size:12px;font-weight:700}
 .category-edit select{max-width:320px;padding:8px;border:1px solid #e3dcd5;border-radius:8px;font-size:13px}
+/* Road-distance add-on (separate 1,000 FCFA charge) */
+.road-chip{display:inline-flex;align-items:center;gap:4px;width:fit-content;max-width:100%;margin:6px 0 0;padding:3px 9px;border-radius:999px;background:#eef4fb;color:#24527a;font-size:12px;font-weight:700;line-height:1.4}
+.road-chip.none{background:#f4f1ee;color:#777;font-weight:600}
+.road-line:empty{display:none}
+.road-line{margin:10px 0 4px}
+.road-line .road-chip{font-size:14px;padding:6px 12px}
+.road-add{padding:7px 12px;border:1px dashed #9dbbd6;border-radius:999px;background:#f6f9fc;color:#24527a;font-size:13px;font-weight:700;cursor:pointer}
+.road-add:hover{background:#eaf2fa}
+.modal-icon.road{background:#eaf2fa;color:#24527a;font-size:26px}
+.road-modal .pay-form{margin-top:16px}
+.road-card{border-color:#b9d0e6;background:#f6f9fc}
+.road-card .secondary{flex-shrink:0}
+.road-edit{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;color:#555;font-size:12px;font-weight:700}
+.road-edit span{flex-basis:100%}
+.road-edit input{width:120px;padding:7px 8px;border:1px solid #e3dcd5;border-radius:8px;font-size:13px}
+.road-edit input[maxlength]{width:180px}
+@media (max-width:640px){.pass-card.road-card{flex-direction:column;align-items:stretch}}
 a.pass-pill{text-decoration:none}
 a.pass-pill:hover{background:#dff1e6}
 .unlocked-homes{margin:10px 0 0;padding-left:18px;font-size:14px;line-height:1.7}

@@ -43,18 +43,23 @@ function isPublicListing(listing) {
   return status === 'published' || status === 'verified'
 }
 
+function looksLikeCoordinates(text) {
+  const value = String(text || '')
+  return /-?\d{1,2}\.\d{3,}\s*°?\s*[NS]?\s*[,;\s]\s*-?\d{1,3}\.\d{3,}/i.test(value) || /\d+\s*°\s*\d+\s*['′]/.test(value) || /google\.[a-z.]+\/maps|maps\.app|goo\.gl/i.test(value)
+}
+
 function publicListing(listing) {
   // roadDistance is part of the paid road-distance add-on, served only by /api/road-distances.
   const { phone, submittedBy, submittedEmail, visitConfirmedBy, roadDistance, ...visible } = listing
   if (SAMPLE_IDS.has(String(listing.id))) visible.sample = true
   visible.available = listing.available !== false
   visible.category = listingCategory(listing)
-  // The exact house position is part of the locked details (access pass); the public data only
-  // says that an exact pin exists.
-  if (listing.exact) {
-    delete visible.lat
-    delete visible.lng
-  }
+  // Every position (exact pin or approximate) is part of the locked details: it is only sent for
+  // homes the member unlocked with a paid pass (/api/listings/:id/details, /api/unlocked-locations).
+  delete visible.lat
+  delete visible.lng
+  // A neighbourhood typed as coordinates would give the location away: show the city instead.
+  if (looksLikeCoordinates(visible.neighbourhood)) visible.neighbourhood = `Near ${listing.city || 'town'}`
   return visible
 }
 
@@ -186,6 +191,9 @@ async function createListing(request, bucket, user, env, formData) {
   }
   if (beds === undefined || baths === undefined || size === undefined) {
     return json({ error: 'Bedrooms, bathrooms and size must be whole numbers.' }, 400, request, env)
+  }
+  if (looksLikeCoordinates(neighbourhood)) {
+    return json({ error: 'Type the neighbourhood name (for example Molyko), not map numbers or a link. The exact location is added privately by Findam.' }, 400, request, env)
   }
 
   const files = form.getAll('photos').filter((file) => file && typeof file.arrayBuffer === 'function' && file.size)
@@ -777,6 +785,25 @@ export default {
       const instructions = payInstructions(await readPaymentSettings(env), amount)
       if (!instructions) return fail({ error: 'Mobile Money payments are being set up.' }, 503)
       return fail(instructions)
+    }
+
+    // Positions for the "homes on the map" view: only homes this member unlocked with a paid pass
+    // (admins see every home). Locked homes are never placed on a map.
+    if (url.pathname === '/api/unlocked-locations' && request.method === 'GET') {
+      const user = await requireUser(request, env)
+      if (!user) return fail({ error: 'Sign in and unlock homes to see them on the map.', locked: true, homes: [] }, 401)
+      const admin = isAdmin(user, env)
+      let ids = null
+      if (!admin) {
+        if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
+        ids = new Set((await passSummary(env.DATABASE_URL, user.id))?.homes || [])
+      }
+      const catalog = await readCatalog(env.LISTINGS)
+      const homes = [...catalog.listings, ...catalog.submissions]
+        .filter((item) => isPublicListing(item) && item.available !== false && (admin || ids.has(String(item.id))))
+        .filter((item) => Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lng)) && Number(item.lat) && Number(item.lng))
+        .map((item) => ({ id: String(item.id), title: item.title, neighbourhood: item.neighbourhood, city: item.city, price: item.price, period: item.period, type: item.type, lat: Number(item.lat), lng: Number(item.lng), exact: Boolean(item.exact) }))
+      return fail({ homes })
     }
 
     // A member spends one slot of their pass to unlock a home of their choice.

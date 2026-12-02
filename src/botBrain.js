@@ -71,7 +71,7 @@ const TOPICS = [
     id: 'location',
     strong: [/exact location/, /where (is|are) (it|the house|the home|this)/, /directions?/, /how (do|can) i get there/, /\bgps\b/, /itin[ée]raire/, /adresse/, /\baddress\b/, /\bmaps?\b/, /google maps/, /satellite/, /\blocation\b/],
     words: [/\bwhere\b/],
-    reply: () => 'Every listing shows its neighbourhood and city. With an access pass you also see the house on Google Maps (map or satellite) with an exact pin; “Directions from my location” draws the route from where you are, and “Open in Google Maps” starts turn-by-turn directions. On the search page, “See location on map” shows the area you searched.',
+    reply: () => 'Every listing shows its neighbourhood and city; where the home is stays locked until you pay. With an access pass you see each home you unlock on the map with its pin (Map or Satellite), “Directions from my location” draws the route with the distance and travel time, the “Google” view shows local landmarks, and “Navigate with Google Maps” gives turn-by-turn directions. On the search page, your unlocked homes appear together on one map, and Google Maps can show any neighbourhood by name.',
   },
   {
     id: 'referral',

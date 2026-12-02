@@ -399,7 +399,7 @@ function App() {
     </div></header>
     <RoadContext.Provider value={roadContext}><UnlockedContext.Provider value={unlockedIds}><main id="main">
       {page === 'home' && <Home listings={liveListings} filters={filters} update={updateFilters} search={() => go('listings')} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} go={go} navigate={navigate} />}
-      {page === 'listings' && <Listings results={results} filters={filters} update={updateFilters} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} onAlert={createAlert} alertState={alertState} />}
+      {page === 'listings' && <Listings results={results} filters={filters} update={updateFilters} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} onAlert={createAlert} alertState={alertState} member={member} unlockedCount={unlockedIds.size} />}
       {page === 'detail' && <Detail listing={selected} loaded={catalogLoaded} all={liveListings} back={backToListings} member={member} go={go} navigate={navigate} onOpen={showListing} savedIds={savedIds} onSave={toggleSaved} passInfo={passInfo} passLeft={passLeft} onUnlock={(options) => setPassModal(options || {})} onPassChange={(active) => setPassInfo((current) => ({ ...(current || {}), active }))} roadInfo={roadInfo} roadActive={roadOn} onAddRoad={() => { if (!member) { saveChoice('yes-after-signin'); go('account') } else setRoadPrompt({ startAtPay: true }) }} />}
       {page === 'agents' && <Agents navigate={navigate} />}
       {page === 'list' && <ListProperty member={member} go={go} onMember={setMember} isAdmin={adminAccess === 'admin'} />}
@@ -598,7 +598,7 @@ function Detail({ listing, loaded, all, back, member, go, navigate, onOpen, save
       </div>
       {unlocked && showMap ? (listing.exact && details?.exact
         ? <Suspense fallback={<p className="muted" role="status">Loading the map…</p>}><ExactMap lat={details.lat} lng={details.lng} title={listing.title} /></Suspense>
-        : <SearchMap compact city={listing.city} query={listing.neighbourhood} listings={[listing]} />) : null}
+        : <SearchMap compact city={listing.city} query={listing.neighbourhood} points={details?.lat != null ? [{ ...listing, lat: details.lat, lng: details.lng, exact: false }] : []} />) : null}
     </div><aside>
       <p className="kicker">PRICE</p>
       <h2 className="detail-price">{formatFcfa(listing.price)}</h2>

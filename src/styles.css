@@ -455,6 +455,18 @@ a.text-button:hover{color:var(--orange)}
 .exact-map-canvas{height:440px}
 .picker-canvas{height:360px}
 iframe.exact-map-canvas,iframe.picker-canvas{display:block;width:100%;background:var(--cream)}
+.exact-map-canvas[hidden]{display:none}
+.map-hint{margin:8px 0 0;color:#777;font-size:12px}
+.map-tabs{margin:8px 0 0}
+.homes-map,.map-loading{position:relative;z-index:0}
+.map-loading{display:grid;place-items:center;color:#777}
+.map-popup{display:flex;flex-direction:column;gap:3px;min-width:160px;font:inherit}
+.map-popup span{color:#555;font-size:12px}
+.map-popup a{margin-top:4px;color:var(--orange-text);font-weight:700}
+div.picker-canvas{cursor:crosshair}
+.picker-google{margin-top:10px}
+.picker-google iframe{display:block;width:100%;height:300px;border:1px solid var(--line);border-radius:12px}
+.picker-google small{display:block;margin-top:6px;color:#666;font-size:12px}
 .picker-paste{margin-bottom:10px}
 .route-summary{margin:10px 0 0;color:#444;font-size:14px;line-height:1.5}
 .route-summary b{color:var(--orange)}

@@ -83,7 +83,7 @@ function Chips({ filters, update }) {
   </ul>
 }
 
-export default function Listings({ results, filters, update, onOpen, savedIds, onSave, onAlert, alertState }) {
+export default function Listings({ results, filters, update, onOpen, savedIds, onSave, onAlert, alertState, member, unlockedCount = 0 }) {
   const [showMap, setShowMap] = useState(false)
   const clear = () => update({ ...EMPTY_FILTERS })
   return <section className="shell section listings-page">
@@ -98,7 +98,7 @@ export default function Listings({ results, filters, update, onOpen, savedIds, o
       </div>
     </div>
     <Chips filters={filters} update={update} />
-    {showMap ? <div id="results-map"><SearchMap city={filters.city} query={filters.query} listings={results} /></div> : null}
+    {showMap ? <div id="results-map"><SearchMap city={filters.city} query={filters.query} listings={results} member={member} unlockedCount={unlockedCount} onOpen={onOpen} /></div> : null}
     {results.length ? <div className="cards">{results.map((item) => <ListingCard key={item.id} listing={item} onOpen={onOpen} saved={savedIds.includes(item.id)} onSave={onSave} />)}</div> : <div className="empty">
       <h2>No homes match these filters yet</h2>
       <p>Try a wider budget or another city, or save this search and we will tell you when a matching home is published.</p>

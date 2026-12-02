@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, ListingCard } from './ui.jsx'
 import { homesLink } from './filters.js'
+import { noticeText } from './Refer.jsx'
 
 function devicePermission() {
   return typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
@@ -46,6 +47,14 @@ export default function Notifications({ member, data, onSeen, onDelete, onOpen, 
     </div> : null}
 
     {data.error ? <p className="admin-error" role="alert">{data.error}</p> : null}
+
+    {(data.notices || []).length ? <>
+      <h2 className="section-title">Referral updates</h2>
+      <ul className="notice-list">{data.notices.map((notice) => <li key={notice.id} className={notice.seen ? '' : 'unseen'}>
+        <span aria-hidden="true">{notice.kind === 'rented' ? '🏠' : '💰'}</span>
+        <div><p>{noticeText(notice)}</p><small>{new Date(notice.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · <Link to="/refer" navigate={navigate}>Your referrals</Link></small></div>
+      </li>)}</ul>
+    </> : null}
 
     <h2 className="section-title">New homes for you</h2>
     {data.loading && !alerts.length ? <p role="status">Loading your alerts…</p> : matches.length ? <div className="cards">{matches.map((item) => <div className="match" key={item.id}>{item.fresh ? <span className="new-pill">New</span> : null}<ListingCard listing={item} onOpen={onOpen} saved={savedIds.includes(item.id)} onSave={onSave} /></div>)}</div> : <div className="empty small"><p>{alerts.length ? 'No new matching homes yet. We will show them here as soon as an admin publishes one.' : 'You have no alerts yet.'}</p></div>}

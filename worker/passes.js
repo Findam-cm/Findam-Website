@@ -1,13 +1,16 @@
-// Access pass: a member pays once with Mobile Money (MeSomb collect) and can then unlock the contact
-// and exact location of up to N homes of their choice, until the pass expires.
+// Access pass: a member pays once with MTN Mobile Money and can then unlock the contact and exact
+// location of up to N homes of their choice, until the pass expires.
+//
+// Payments are manual for now (see momo.js): the member dials the *126# code, sends us the MoMo
+// transaction ID, and the pass starts when an admin confirms the money arrived.
 //
 // Levels (see src/category.js): Rooms 10,000 / Studio 15,000 / Apartment 20,000 FCFA by default.
 // A pass covers its own category and smaller ones; it can be upgraded later by paying the difference.
 //
 // Settings (Worker vars or secrets): ACCESS_PASS_FCFA, ACCESS_PASS_STUDIO_FCFA, ACCESS_PASS_APARTMENT_FCFA,
 // ACCESS_PASS_HOURS (default 48), ACCESS_PASS_HOMES (default 4).
-import { checkTransactions, collect, localNumber, mesombConfigured, transactionStatus } from './mesomb.js'
-import { activePassesWithHomes, applyUpgrade, createPass, latestPass, settlePass } from './db.js'
+import { readPaymentClaim } from './momo.js'
+import { activePassesWithHomes, applyUpgrade, createPass, latestPass, momoRefUsed, settlePass } from './db.js'
 import { CATEGORIES, passFees } from '../src/category.js'
 
 export function passSettings(env) {
@@ -24,7 +27,7 @@ export function passSettings(env) {
 
 export function passView(pass) {
   if (!pass) return null
-  return { id: pass.id, status: pass.status, kind: pass.kind, tier: pass.tier, amount: pass.amount, hours: pass.hours, maxHomes: pass.max_homes, expiresAt: pass.expires_at, paidAt: pass.paid_at, error: pass.last_error }
+  return { id: pass.id, status: pass.status, kind: pass.kind, tier: pass.tier, amount: pass.amount, hours: pass.hours, maxHomes: pass.max_homes, expiresAt: pass.expires_at, paidAt: pass.paid_at, reference: pass.momo_ref || null, createdAt: pass.created_at, error: pass.last_error }
 }
 
 // Summary of everything the member can see right now: unlocked homes, free slots per level, and when passes end.
@@ -48,93 +51,55 @@ export async function passSummary(db, userId) {
   }
 }
 
-async function applyResult(db, pass, status, message) {
-  if (status === 'SUCCESS') {
-    if (pass.kind === 'upgrade') {
-      await applyUpgrade(db, pass.id)
-      return { ...pass, status: 'applied' }
-    }
-    return (await settlePass(db, pass.id, 'active')) || pass
-  }
-  if (status === 'FAILED') return (await settlePass(db, pass.id, 'failed', message || 'The payment was not approved.')) || pass
-  return pass
+export const NOT_FOUND_MESSAGE = 'We could not find this Mobile Money payment. Check the transaction ID in your MoMo SMS and send it again, or contact Findam.'
+
+// Checks done before any payment claim: payment number set, valid details, nothing already waiting,
+// and a transaction ID that has not been used before.
+async function checkClaim(db, momo, input, latest) {
+  if (!momo?.number) return { error: 'Mobile Money payments are being set up. Please try again a little later.', status: 503 }
+  const claim = readPaymentClaim(input)
+  if (claim.error) return claim
+  if (latest?.status === 'pending') return { error: 'Your last payment is still being checked. You will see it here as soon as it is confirmed.', status: 409, pass: latest }
+  if (await momoRefUsed(db, claim.ref)) return { error: 'This transaction ID has already been sent. Each MoMo payment can only be used once.', status: 409 }
+  return claim
 }
 
-function checkPayer(env, service, phone) {
-  if (!mesombConfigured(env)) return { error: 'Mobile Money payments are not switched on yet. Please try again later.', status: 503 }
-  const payer = localNumber(phone)
-  if (!payer) return { error: 'Enter a Cameroon Mobile Money number, for example 677 12 34 56.', status: 400 }
-  if (service !== 'MTN' && service !== 'ORANGE') return { error: 'Choose MTN Mobile Money or Orange Money.', status: 400 }
-  return { payer }
-}
-
-async function pendingBlock(db, userId) {
-  const pending = await latestPass(db, userId)
-  if (pending?.status === 'pending' && Date.now() - Date.parse(pending.created_at) < 3 * 60 * 1000) {
-    return { error: 'A payment is already waiting for your approval. Check your phone.', status: 409, pass: pending }
-  }
-  return null
-}
-
-async function charge(env, db, pass, { amount, service, payer, label }) {
-  const result = await collect(env, {
-    amount,
-    service,
-    payer,
-    trxID: pass.trx,
-    products: [{ name: label, category: 'Access pass', quantity: 1, amount }],
-  })
-  if (!result.ok) {
-    if (result.status >= 400 && result.status < 500) return { pass: await applyResult(db, pass, 'FAILED', result.error) }
-    return { pass: (await settlePass(db, pass.id, 'pending', result.error)) || pass }
-  }
-  return { pass: await applyResult(db, pass, transactionStatus(result.data), result.data?.message || result.data?.transaction?.message) }
-}
-
-export async function buyPass(env, db, user, { service, phone, tier }) {
-  const ok = checkPayer(env, service, phone)
-  if (ok.error) return ok
+export async function buyPass(env, db, user, { phone, reference, tier }, momo) {
   const level = CATEGORIES[tier] ? tier : 'room'
-  // Do not charge again while the member still has free home slots at this level or higher.
+  // Do not take a payment while the member still has free home slots at this level or higher.
   const current = await passSummary(db, user.id)
   if (current && current.slotsFor[level] > 0) return { pass: { status: 'active', expires_at: current.expiresAt }, alreadyActive: true }
-  const blocked = await pendingBlock(db, user.id)
-  if (blocked) return blocked
+  const claim = await checkClaim(db, momo, { phone, reference }, await latestPass(db, user.id))
+  if (claim.error) return claim
   const { fees, hours, homes } = passSettings(env)
   const trx = `ap${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
-  const pass = await createPass(db, { userId: user.id, email: user.email, amount: fees[level], hours, maxHomes: homes, tier: level, kind: 'pass', trx, service, phone: ok.payer })
-  return charge(env, db, pass, { amount: fees[level], service, payer: ok.payer, label: `Findam ${CATEGORIES[level].pass}: ${homes} homes for ${hours} hours` })
+  const pass = await createPass(db, { userId: user.id, email: user.email, amount: fees[level], hours, maxHomes: homes, tier: level, kind: 'pass', trx, service: 'MTN', phone: claim.payer, momoRef: claim.ref })
+  return { pass }
 }
 
 // Raises an active pass (one with free slots) to a higher level for the price difference.
-export async function upgradePass(env, db, user, { service, phone, tier }) {
-  const ok = checkPayer(env, service, phone)
-  if (ok.error) return ok
+export async function upgradePass(env, db, user, { phone, reference, tier }, momo) {
   if (!CATEGORIES[tier] || tier === 'room') return { error: 'Choose the Studio or Apartment pass.', status: 400 }
   const current = await passSummary(db, user.id)
   const target = current?.passes.filter((p) => p.free > 0 && (CATEGORIES[p.tier]?.rank || 1) < CATEGORIES[tier].rank).sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0]
   if (!target) return { error: 'You have no pass with free homes to upgrade. Buy a new pass instead.', status: 409 }
-  const blocked = await pendingBlock(db, user.id)
-  if (blocked) return blocked
   const { fees } = passSettings(env)
   const amount = Math.max(0, fees[tier] - fees[target.tier])
   if (amount < 50) return { error: 'This upgrade has no price difference.', status: 400 }
+  const claim = await checkClaim(db, momo, { phone, reference }, await latestPass(db, user.id))
+  if (claim.error) return claim
   const trx = `up${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
-  const upgrade = await createPass(db, { userId: user.id, email: user.email, amount, hours: 0, maxHomes: 0, tier, kind: 'upgrade', upgrades: target.id, trx, service, phone: ok.payer })
-  return charge(env, db, upgrade, { amount, service, payer: ok.payer, label: `Findam pass upgrade to ${CATEGORIES[tier].pass}` })
+  const upgrade = await createPass(db, { userId: user.id, email: user.email, amount, hours: 0, maxHomes: 0, tier, kind: 'upgrade', upgrades: target.id, trx, service: 'MTN', phone: claim.payer, momoRef: claim.ref })
+  return { pass: upgrade }
 }
 
-// Re-checks a pass or upgrade that is still waiting for the member to approve on their phone.
-export async function refreshPass(env, db, pass) {
-  if (!pass || pass.status !== 'pending' || !mesombConfigured(env)) return pass
-  const result = await checkTransactions(env, [pass.trx])
-  if (!result.ok) return pass
-  const list = Array.isArray(result.data) ? result.data : result.data?.results || []
-  const found = list.find((item) => [item.trxID, item.external_id, item.reference].includes(pass.trx)) || (list.length === 1 ? list[0] : null)
-  if (!found) {
-    // Nothing recorded at MeSomb 15 minutes later: the request never reached the phone.
-    if (Date.now() - Date.parse(pass.created_at) > 15 * 60 * 1000) return (await settlePass(db, pass.id, 'failed', 'The payment was not completed.')) || pass
-    return pass
+// Admin decision on a payment claim: 'confirm' starts the pass (or applies the upgrade), 'reject' fails it.
+export async function decidePass(db, pass, action) {
+  if (!pass || pass.status !== 'pending') return null
+  if (action === 'reject') return settlePass(db, pass.id, 'failed', NOT_FOUND_MESSAGE)
+  if (pass.kind === 'upgrade') {
+    const applied = await applyUpgrade(db, pass.id)
+    return applied ? { ...pass, status: 'applied' } : null
   }
-  return applyResult(db, pass, transactionStatus(found), found.message)
+  return settlePass(db, pass.id, 'active')
 }

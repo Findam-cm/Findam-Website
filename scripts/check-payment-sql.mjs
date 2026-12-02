@@ -83,6 +83,33 @@ try {
   await step('active road add-on lookup', "SELECT id FROM road_passes WHERE user_id = 'qa-road' AND status = 'active' AND expires_at > now() ORDER BY expires_at DESC LIMIT 1", [], (rows) => rows.length === 1)
   await step('road add-on is not an access pass', "SELECT count(*)::int AS n FROM access_passes WHERE user_id = 'qa-road'", [], (rows) => rows[0].n === 0)
 
+  // Manual MoMo payments: transaction ID column, used once, admin queue.
+  await step('add momo_ref columns', 'ALTER TABLE access_passes ADD COLUMN IF NOT EXISTS momo_ref text; ALTER TABLE road_passes ADD COLUMN IF NOT EXISTS momo_ref text'.split('; ')[0])
+  await step('add momo_ref to road_passes', 'ALTER TABLE road_passes ADD COLUMN IF NOT EXISTS momo_ref text')
+  await step('unique index (access passes)', "CREATE UNIQUE INDEX IF NOT EXISTS access_passes_momo_ref ON access_passes (momo_ref) WHERE momo_ref IS NOT NULL AND status <> 'failed'")
+  await step('unique index (road)', "CREATE UNIQUE INDEX IF NOT EXISTS road_passes_momo_ref ON road_passes (momo_ref) WHERE momo_ref IS NOT NULL AND status <> 'failed'")
+  const claim = await step('pending pass claim with transaction ID', "INSERT INTO access_passes (user_id, user_email, amount, hours, max_homes, tier, trx, service, payer_phone, momo_ref) VALUES ('qa-momo','qm@example.com',10000,48,4,'room','apmm'||extract(epoch from now()),'MTN','677000000','QATX12345') RETURNING id", [], (rows) => rows.length === 1)
+  await client.query('SAVEPOINT m1')
+  try {
+    await client.query("INSERT INTO access_passes (user_id, user_email, amount, hours, trx, service, payer_phone, momo_ref) VALUES ('qa-x','x@example.com',10000,48,'apmm2'||extract(epoch from now()),'MTN','677000001','QATX12345')")
+    failed++; console.log('FAIL same transaction ID twice -> accepted')
+  } catch (error) {
+    console.log(error.code === '23505' ? 'PASS same transaction ID cannot be used twice (unique)' : `FAIL duplicate ID -> ${error.message}`)
+    if (error.code !== '23505') failed++
+  }
+  await client.query('ROLLBACK TO SAVEPOINT m1')
+  await step('admin queue lists the claim', `SELECT 'pass' AS source, id, user_email, amount, hours, tier, kind, payer_phone, momo_ref, created_at FROM access_passes WHERE status = 'pending' AND momo_ref IS NOT NULL
+    UNION ALL SELECT 'road' AS source, id, user_email, amount, hours, 'road' AS tier, 'road' AS kind, payer_phone, momo_ref, created_at FROM road_passes WHERE status = 'pending' AND momo_ref IS NOT NULL ORDER BY created_at ASC LIMIT 200`, [], (rows) => rows.some((row) => row.momo_ref === 'QATX12345'))
+  await step('reject frees the ID for a corrected resend', "UPDATE access_passes SET status = 'failed', last_error = 'not found' WHERE id = $1 AND status = 'pending' RETURNING id", [claim[0]?.id], (rows) => rows.length === 1)
+  await step('the ID can be sent again after a rejection', "INSERT INTO access_passes (user_id, user_email, amount, hours, trx, service, payer_phone, momo_ref) VALUES ('qa-momo','qm@example.com',10000,48,'apmm3'||extract(epoch from now()),'MTN','677000000','QATX12345') RETURNING id", [], (rows) => rows.length === 1)
+  // Referral notices.
+  await step('create referral_notices', `CREATE TABLE IF NOT EXISTS referral_notices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id text NOT NULL, referral_id uuid NOT NULL, landlord text NOT NULL DEFAULT '', listing_id text NOT NULL, listing_title text NOT NULL DEFAULT '', place text NOT NULL DEFAULT '', kind text NOT NULL, event_key text NOT NULL, seen boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (referral_id, event_key))`)
+  const notice = `INSERT INTO referral_notices (user_id, referral_id, landlord, listing_id, listing_title, place, kind, event_key) VALUES ('qa-user', gen_random_uuid(), 'QA Landlord', 'L1', 'Room', 'Molyko, Buea', 'paid', 'paid:p1:L1') RETURNING id, referral_id`
+  const n1 = await step('add a "tenant paid" notice', notice, [], (rows) => rows.length === 1)
+  await step('the same event is only notified once', "INSERT INTO referral_notices (user_id, referral_id, landlord, listing_id, listing_title, place, kind, event_key) VALUES ('qa-user', $1, 'QA Landlord', 'L1', 'Room', 'Molyko, Buea', 'paid', 'paid:p1:L1') ON CONFLICT (referral_id, event_key) DO NOTHING RETURNING id", [n1[0]?.referral_id], (rows) => rows.length === 0)
+  await step('unseen notices are counted', "SELECT count(*)::int AS n FROM referral_notices WHERE user_id = 'qa-user' AND seen = false", [], (rows) => rows[0].n === 1)
+  await step('mark notices seen', "UPDATE referral_notices SET seen = true WHERE user_id = 'qa-user' AND seen = false RETURNING id", [], (rows) => rows.length === 1)
+
   const ref = await step('insert test referral', "INSERT INTO referrals (user_id, user_email, kind, contact_name, phone, phone_key, city, neighbourhood, detail, credits, referrer_phone) VALUES ('qa-user','qa@example.com','landlord','QA Landlord','+237 677 999 888','237677999888','Buea','Molyko','',0,'699111222') RETURNING id", [], (rows) => rows.length === 1)
   await client.query("UPDATE referrals SET status = 'accepted' WHERE id = $1", [ref[0]?.id])
   await step('match landlord by phone (with and without 237)', "SELECT id FROM referrals WHERE kind = 'landlord' AND status = 'accepted' AND (phone_key = $1 OR phone_key = $2 OR right(phone_key, 9) = $3) ORDER BY created_at ASC LIMIT 1", ['677999888', '237677999888', '677999888'], (rows) => rows[0]?.id === ref[0]?.id)

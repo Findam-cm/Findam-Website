@@ -164,6 +164,29 @@ async function ensureTables(sql, databaseUrl) {
       UNIQUE (referral_id, listing_id)
     )
   `
+  // Manual Mobile Money payments: the transaction ID from the customer's MoMo SMS, checked by an admin.
+  await sql`ALTER TABLE access_passes ADD COLUMN IF NOT EXISTS momo_ref text`
+  await sql`ALTER TABLE road_passes ADD COLUMN IF NOT EXISTS momo_ref text`
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS access_passes_momo_ref ON access_passes (momo_ref) WHERE momo_ref IS NOT NULL AND status <> 'failed'`
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS road_passes_momo_ref ON road_passes (momo_ref) WHERE momo_ref IS NOT NULL AND status <> 'failed'`
+  // Tells a referrer when a tenant paid to reach a home of a landlord they referred (or the home was rented),
+  // so they can ask that landlord for their reward. Findam itself does not pay referral rewards.
+  await sql`
+    CREATE TABLE IF NOT EXISTS referral_notices (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id text NOT NULL,
+      referral_id uuid NOT NULL,
+      landlord text NOT NULL DEFAULT '',
+      listing_id text NOT NULL,
+      listing_title text NOT NULL DEFAULT '',
+      place text NOT NULL DEFAULT '',
+      kind text NOT NULL,
+      event_key text NOT NULL,
+      seen boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (referral_id, event_key)
+    )
+  `
   await sql`
     CREATE TABLE IF NOT EXISTS search_alerts (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -240,7 +263,7 @@ export async function memberAccount(databaseUrl, userId) {
 }
 
 // ---- Access passes: a paid pass unlocks contacts and exact locations for a limited time ----
-const PASS_COLUMNS = 'id, user_id, user_email, amount, hours, max_homes, tier, kind, upgrades, status, trx, service, payer_phone, last_error, created_at, paid_at, expires_at'
+const PASS_COLUMNS = 'id, user_id, user_email, amount, hours, max_homes, tier, kind, upgrades, status, trx, service, payer_phone, momo_ref, last_error, created_at, paid_at, expires_at'
 const TIER_RANK = "CASE a.tier WHEN 'apartment' THEN 3 WHEN 'studio' THEN 2 ELSE 1 END"
 
 // Active passes with the homes each one has unlocked (a member may hold more than one).
@@ -324,8 +347,8 @@ export async function createPass(databaseUrl, input) {
   const sql = client(databaseUrl)
   await ensureTables(sql, databaseUrl)
   const rows = await sql`
-    INSERT INTO access_passes (user_id, user_email, amount, hours, max_homes, tier, kind, upgrades, trx, service, payer_phone)
-    VALUES (${input.userId}, ${input.email}, ${input.amount}, ${input.hours}, ${input.maxHomes}, ${input.tier || 'room'}, ${input.kind || 'pass'}, ${input.upgrades || null}, ${input.trx}, ${input.service}, ${input.phone})
+    INSERT INTO access_passes (user_id, user_email, amount, hours, max_homes, tier, kind, upgrades, trx, service, payer_phone, momo_ref)
+    VALUES (${input.userId}, ${input.email}, ${input.amount}, ${input.hours}, ${input.maxHomes}, ${input.tier || 'room'}, ${input.kind || 'pass'}, ${input.upgrades || null}, ${input.trx}, ${input.service}, ${input.phone}, ${input.momoRef || null})
     RETURNING ${sql.unsafe(PASS_COLUMNS)}
   `
   return rows[0]
@@ -350,7 +373,7 @@ export async function settlePass(databaseUrl, id, outcome, message) {
 }
 
 // ---- Road-distance add-on (separate from access passes) ----
-const ROAD_COLUMNS = 'id, user_id, user_email, amount, hours, status, trx, service, payer_phone, last_error, created_at, paid_at, expires_at'
+const ROAD_COLUMNS = 'id, user_id, user_email, amount, hours, status, trx, service, payer_phone, momo_ref, last_error, created_at, paid_at, expires_at'
 
 export async function activeRoadPass(databaseUrl, userId) {
   const sql = client(databaseUrl)
@@ -370,8 +393,8 @@ export async function createRoadPass(databaseUrl, input) {
   const sql = client(databaseUrl)
   await ensureTables(sql, databaseUrl)
   const rows = await sql`
-    INSERT INTO road_passes (user_id, user_email, amount, hours, trx, service, payer_phone)
-    VALUES (${input.userId}, ${input.email}, ${input.amount}, ${input.hours}, ${input.trx}, ${input.service}, ${input.phone})
+    INSERT INTO road_passes (user_id, user_email, amount, hours, trx, service, payer_phone, momo_ref)
+    VALUES (${input.userId}, ${input.email}, ${input.amount}, ${input.hours}, ${input.trx}, ${input.service}, ${input.phone}, ${input.momoRef || null})
     RETURNING ${sql.unsafe(ROAD_COLUMNS)}
   `
   return rows[0]
@@ -389,7 +412,82 @@ export async function settleRoadPass(databaseUrl, id, outcome, message) {
   return rows[0] || null
 }
 
-// ---- Referral rewards (paid by the landlord through MeSomb, then sent to the referrer) ----
+// ---- Manual Mobile Money payments waiting for an admin to check them ----
+export async function momoRefUsed(databaseUrl, ref) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = await sql`
+    SELECT 1 FROM access_passes WHERE momo_ref = ${ref} AND status <> 'failed'
+    UNION ALL SELECT 1 FROM road_passes WHERE momo_ref = ${ref} AND status <> 'failed'
+    LIMIT 1`
+  return rows.length > 0
+}
+
+export async function pendingMomoPayments(databaseUrl) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  return sql`
+    SELECT 'pass' AS source, id, user_email, amount, hours, tier, kind, payer_phone, momo_ref, created_at FROM access_passes WHERE status = 'pending' AND momo_ref IS NOT NULL
+    UNION ALL
+    SELECT 'road' AS source, id, user_email, amount, hours, 'road' AS tier, 'road' AS kind, payer_phone, momo_ref, created_at FROM road_passes WHERE status = 'pending' AND momo_ref IS NOT NULL
+    ORDER BY created_at ASC
+    LIMIT 200`
+}
+
+export async function recentMomoPayments(databaseUrl) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  return sql`
+    SELECT 'pass' AS source, id, user_email, amount, tier, kind, status, payer_phone, momo_ref, created_at, paid_at FROM access_passes WHERE status <> 'pending' AND momo_ref IS NOT NULL
+    UNION ALL
+    SELECT 'road' AS source, id, user_email, amount, 'road' AS tier, 'road' AS kind, status, payer_phone, momo_ref, created_at, paid_at FROM road_passes WHERE status <> 'pending' AND momo_ref IS NOT NULL
+    ORDER BY created_at DESC
+    LIMIT 30`
+}
+
+export async function getPassById(databaseUrl, id) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = await sql`SELECT ${sql.unsafe(PASS_COLUMNS)} FROM access_passes WHERE id = ${String(id)}`
+  return rows[0] || null
+}
+
+export async function getRoadPassById(databaseUrl, id) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = await sql`SELECT ${sql.unsafe(ROAD_COLUMNS)} FROM road_passes WHERE id = ${String(id)}`
+  return rows[0] || null
+}
+
+// ---- Referral notices (the referrer then asks the landlord for their reward) ----
+export async function addReferralNotice(databaseUrl, { referral, listing, kind, eventKey }) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  const rows = await sql`
+    INSERT INTO referral_notices (user_id, referral_id, landlord, listing_id, listing_title, place, kind, event_key)
+    VALUES (${referral.user_id}, ${referral.id}, ${referral.contact_name || ''}, ${String(listing.id)}, ${String(listing.title || '').slice(0, 120)},
+      ${[listing.neighbourhood, listing.city].filter(Boolean).join(', ').slice(0, 120)}, ${kind}, ${String(eventKey).slice(0, 120)})
+    ON CONFLICT (referral_id, event_key) DO NOTHING
+    RETURNING id`
+  return rows[0] || null
+}
+
+export async function listReferralNotices(databaseUrl, userId) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  return sql`
+    SELECT id, referral_id, landlord, listing_id, listing_title, place, kind, seen, created_at
+    FROM referral_notices WHERE user_id = ${userId}
+    ORDER BY created_at DESC LIMIT 50`
+}
+
+export async function markReferralNoticesSeen(databaseUrl, userId) {
+  const sql = client(databaseUrl)
+  await ensureTables(sql, databaseUrl)
+  await sql`UPDATE referral_notices SET seen = true WHERE user_id = ${userId} AND seen = false`
+}
+
+// ---- Referral rewards (older MeSomb flow; no longer offered, kept so past records still load) ----
 const REWARD_COLUMNS = 'id, token, referral_id, listing_id, listing_title, amount, landlord_phone, referrer_phone, referrer_email, status, collect_attempts, collect_trx, collect_service, payer_phone, payout_attempts, payout_trx, payout_service, last_error, created_at, paid_at, completed_at'
 
 export async function findAcceptedReferralByPhone(databaseUrl, phone) {

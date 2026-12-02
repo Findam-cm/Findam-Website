@@ -453,7 +453,9 @@ a.text-button:hover{color:var(--orange)}
 .exact-map-tools .primary,.exact-map-tools .secondary,.picker-tools .secondary,.picker-paste .secondary{padding:10px 14px;font-size:13px}
 .exact-map-canvas,.picker-canvas{position:relative;z-index:0;border:1px solid var(--line);border-radius:12px}
 .exact-map-canvas{height:440px}
-.picker-canvas{height:360px;cursor:crosshair}
+.picker-canvas{height:360px}
+iframe.exact-map-canvas,iframe.picker-canvas{display:block;width:100%;background:var(--cream)}
+.picker-paste{margin-bottom:10px}
 .route-summary{margin:10px 0 0;color:#444;font-size:14px;line-height:1.5}
 .route-summary b{color:var(--orange)}
 .map-status{margin:8px 0 0;color:#8a4b12;font-size:13px}
@@ -633,6 +635,42 @@ nav a.active,nav a:hover,.text-button:hover,a.text-button:hover,.type-tabs butto
 .pass-level-note{margin:8px 0 0;color:#777;font-size:12px}
 .category-edit{display:flex;flex-direction:column;gap:4px;margin-top:8px;color:#555;font-size:12px;font-weight:700}
 .category-edit select{max-width:320px;padding:8px;border:1px solid #e3dcd5;border-radius:8px;font-size:13px}
+/* Manual MTN MoMo payment (*126# code, then the transaction ID) */
+.momo-start{display:flex;flex-direction:column;gap:8px;margin-top:16px}
+.momo-pay{margin-top:16px;text-align:left}
+.momo-steps{display:flex;flex-direction:column;gap:14px;margin:0;padding-left:22px}
+.momo-steps>li{color:#333;font-size:14px;line-height:1.5}
+.momo-steps>li::marker{font-weight:700;color:var(--orange-text)}
+.momo-steps small{display:block;margin-top:6px;color:#555;font-size:13px;line-height:1.5}
+.momo-code{margin:8px 0;padding:12px 14px;border:2px dashed #ffcc00;border-radius:12px;background:#fffbe6;color:#1b1b1b;font:700 clamp(17px,4.6vw,22px)/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.5px;text-align:center;word-break:break-all;user-select:all}
+.momo-code-actions{display:flex;gap:8px}
+.momo-code-actions>*{flex:1;text-align:center;text-decoration:none}
+.momo-form{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.momo-form label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px;color:#444}
+.momo-form input{padding:11px 12px;border:1px solid #e3dcd5;border-radius:10px;font-size:16px}
+.momo-pay>.text-button{display:block;margin:12px auto 0}
+.momo-wait{display:flex;gap:14px;align-items:flex-start;margin-top:16px;padding:16px;border-radius:14px;background:#fff8e6;text-align:left}
+.momo-wait p{margin:4px 0 6px;color:#555;font-size:14px;line-height:1.5}
+.momo-wait.failed{flex-direction:column;background:#fff0ee}
+.pay-pending{margin:8px 0 0!important;padding:8px 10px;border-radius:8px;background:#fff8e6;color:#6b4b00!important}
+.pay-pending.failed{background:#fff0ee;color:#8a2a1a!important}
+.momo-admin{margin-bottom:28px}
+.momo-claim code,.momo-recent code,.momo-settings code{padding:1px 5px;border-radius:5px;background:#f4efea;font-size:13px}
+.momo-recent{margin:10px 0 16px;font-size:13px}
+.momo-recent ul{margin:8px 0 0;padding-left:18px;line-height:1.8}
+.momo-settings{display:grid;gap:10px;max-width:520px;margin-top:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.momo-settings h3{margin:0}
+.momo-settings label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:#444}
+.momo-settings input{padding:9px 10px;border:1px solid #e3dcd5;border-radius:8px;font-size:15px}
+.momo-settings small{font-weight:500;color:#666}
+.momo-settings .secondary{justify-self:start}
+/* Referral notices */
+.notice-list{display:flex;flex-direction:column;gap:8px;margin:8px 0 18px;padding:0;list-style:none}
+.notice-list li{display:flex;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.notice-list li.unseen{border-color:#ffc7a3;background:#fff7f1}
+.notice-list p{margin:0;font-size:14px;line-height:1.5}
+.notice-list small{color:#777;font-size:12px}
+
 /* Road-distance add-on (separate 1,000 FCFA charge) */
 .road-chip{display:inline-flex;align-items:center;gap:4px;width:fit-content;max-width:100%;margin:6px 0 0;padding:3px 9px;border-radius:999px;background:#eef4fb;color:#24527a;font-size:12px;font-weight:700;line-height:1.4}
 .road-chip.none{background:#f4f1ee;color:#777;font-weight:600}

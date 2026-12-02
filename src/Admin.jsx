@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { authHeadersFor } from './Refer.jsx'
 import { priceLine } from './price.js'
-import { PaymentsPanel, RewardsList, VisitConfirm } from './AdminRewards.jsx'
+import { MomoPanel } from './AdminPayments.jsx'
 
 const LocationPicker = lazy(() => import('./LocationPicker.jsx'))
 
@@ -80,7 +80,6 @@ export default function Admin({ member, authReady, access, onPublished }) {
   const [referrals, setReferrals] = useState([])
   const [listings, setListings] = useState([])
   const [published, setPublished] = useState([])
-  const [refreshKey, setRefreshKey] = useState(0)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
@@ -199,10 +198,10 @@ export default function Admin({ member, authReady, access, onPublished }) {
           <p>Signed in as <b>{member.email}</b></p>
           <button className="secondary" type="button" disabled={loading} onClick={load}>{loading ? 'Refreshing…' : 'Refresh queues'}</button>
         </div>
-        <PaymentsPanel member={member} refreshKey={refreshKey} />
         {message ? <p className="admin-message" role="status">{message}</p> : null}
         {error ? <p className="admin-error" role="alert">{error}</p> : null}
         <div className="admin-queue">
+          <MomoPanel member={member} onMessage={setMessage} onError={setError} />
           <h2>Listings waiting for review <span>{listings.length}</span></h2>
           {loading && !listings.length ? <p>Loading listings…</p> : listings.length ? listings.map((item) => <article key={item.id}>
             <div>
@@ -235,9 +234,7 @@ export default function Admin({ member, authReady, access, onPublished }) {
             </div>
           </article>) : <p>No referrals are waiting for review.</p>}
 
-          <h2>Referral rewards</h2>
-          <p className="muted">After you confirm a visit to a referred landlord’s home, the landlord pays the reward with Mobile Money and Findam sends it to the referrer.</p>
-          <RewardsList member={member} refreshKey={refreshKey} onMessage={setMessage} onError={setError} />
+          <p className="muted">Referral rewards are paid by landlords directly to the people who referred them. Findam only notifies the referrer automatically when a tenant pays to unlock one of that landlord’s homes, or when the home is marked as taken.</p>
 
           <h2>Published homes <span>{published.length}</span></h2>
           <p className="muted">Mark a home as taken once it is rented or sold. It disappears from search and alerts, and its contact closes.</p>
@@ -267,7 +264,6 @@ export default function Admin({ member, authReady, access, onPublished }) {
                   <option value="apartment">Apartment / house (Apartment pass)</option>
                 </select>
               </label>
-              {!item.sample ? <VisitConfirm item={item} member={member} onDone={(text) => { setMessage(text); setRefreshKey((n) => n + 1) }} onError={setError} /> : null}
             </div>
             <div className="admin-actions">
               <button className={item.available === false ? 'primary' : 'secondary'} type="button" disabled={busy === String(item.id)} onClick={() => setAvailable(item)}>{busy === String(item.id) ? 'Saving…' : item.available === false ? 'Mark available' : 'Mark as taken'}</button>

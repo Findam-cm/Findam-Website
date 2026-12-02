@@ -23,7 +23,7 @@ const TOPICS = [
     id: 'road',
     strong: [/\broads?\b/, /\btarr?(ed)?\b/, /goudron/, /distance (from|to)/, /how far/, /(road|distance).*(pass|fee|cost|price|how much|pay|extra|separate|include)/, /(walk|walking) (time|distance)/],
     words: [/\bdistance\b/, /\bfar\b/],
-    reply: (c) => `“Distance from the main road” is an optional extra that costs ${n.format(c.roadFee)} FCFA, separate from the access pass. When you open Findam we ask if you want it. If you say yes and pay with MTN or Orange Money, every listing shows how far it is from the main road, with the walking time, for ${c.roadHours} hours from your payment. If you say no, no listing shows it. It is all or nothing, not chosen per home, and you can still add it later from any home or your Account page.`,
+    reply: (c) => `“Distance from the main road” is an optional extra that costs ${n.format(c.roadFee)} FCFA, separate from the access pass. When you open Findam we ask if you want it. If you say yes and pay with MTN Mobile Money (and Findam confirms it), every listing shows how far it is from the main road, with the walking time, for ${c.roadHours} hours from your payment. If you say no, no listing shows it. It is all or nothing, not chosen per home, and you can still add it later from any home or your Account page.`,
   },
   {
     id: 'expiry',
@@ -41,19 +41,19 @@ const TOPICS = [
     id: 'pass',
     strong: [/access pass/, /\bpass\b/, /\bunlock/, /subscri/, /abonnement/, /d[ée]bloqu/, /(24|48) ?h(ours?)?\b/, /\block(ed)?\b/, /how many (homes|houses)/, /\b(4|four) (homes|houses)/, /(open|unlock) (more|another|other) (homes?|houses?)/, /\bupgrad/, /(rooms?|studio|apartment) pass/, /(studio|apartment).*(price|cost|how much|pay)/, /(how much|cost|price|pay).*(contact|number|unlock|location|landlord)/, /(contact|number|location).*(cost|pay|price|how much)/, /cost to (see|get|unlock|call)/],
     words: [/\bfee\b/],
-    reply: (c) => `An access pass lets you choose up to ${c.homes} homes you like best and see each landlord’s phone number and the exact location for ${c.hours} hours. It costs ${n.format(c.fees.room)} FCFA for rooms and self-contained units, ${n.format(c.fees.studio)} FCFA if your homes include a studio, and ${n.format(c.fees.apartment)} FCFA if they include an apartment or house. Pay with MTN Mobile Money or Orange Money, then open each home and press “Unlock this home”. You can upgrade later by paying only the difference. After ${c.hours} hours, all of them lock again.`,
+    reply: (c) => `An access pass lets you choose up to ${c.homes} homes you like best and see each landlord’s phone number and the exact location for ${c.hours} hours. It costs ${n.format(c.fees.room)} FCFA for rooms and self-contained units, ${n.format(c.fees.studio)} FCFA if your homes include a studio, and ${n.format(c.fees.apartment)} FCFA if they include an apartment or house. Pay with MTN Mobile Money using the *126# code shown after “Pay now”, send us the transaction ID, and once Findam confirms it, open each home and press “Unlock this home”. You can upgrade later by paying only the difference. After ${c.hours} hours, all of them lock again.`,
   },
   {
     id: 'payment_problem',
-    strong: [/no prompt/, /didn.?t (get|receive)/, /not (get|receive)/, /money (was )?(taken|deducted|gone)/, /deducted/, /charged/, /refund/, /rembours/, /payment (failed|not working|declined)/, /didn.?t work/],
+    strong: [/no prompt/, /didn.?t (get|receive)/, /not (get|receive)/, /money (was )?(taken|deducted|gone)/, /deducted/, /charged/, /refund/, /rembours/, /payment (failed|not working|declined)/, /didn.?t work/, /being checked/, /still (pending|waiting|checking)/, /not (been )?confirmed/, /(paid|payed) but/, /could not (find|confirm)/, /code (does not|doesn.?t|did not|didn.?t) (work|open)/],
     words: [/failed/, /declin/, /problem/, /error/],
-    reply: () => 'If no request appears on your phone, open your Mobile Money menu (MTN: *126#, Orange: #150#) and approve the pending payment; the page updates by itself. If the payment failed, check your balance and try again. If money left your account but the page is still locked, wait a minute and refresh; if it stays locked, contact the Findam team with the time and the number you paid from.',
+    reply: () => 'After you pay with the *126# code, send us the transaction ID from your MoMo SMS. Findam checks every payment by hand, usually within a few minutes during the day, and your purchase starts by itself once it is confirmed; your Account page shows “being checked” until then. If we could not find the payment, check the transaction ID in the SMS and send it again. If the code did not open, dial *126#, choose Transfer money and send the amount to the number shown. Still stuck? Contact the Findam team with the time, the amount and the number you paid from.',
   },
   {
     id: 'payment_methods',
-    strong: [/mobile money/, /\bmomo\b/, /\bmtn\b/, /\borange\b(?! colou?r)/, /how (do|can) i pay/, /payment method/, /paiement/, /\bpayer\b/, /mesomb/],
+    strong: [/mobile money/, /\bmomo\b/, /\bmtn\b/, /\borange\b(?! colou?r)/, /how (do|can) i pay/, /payment method/, /paiement/, /\bpayer\b/, /\*?126\b/, /transaction id/, /dial (the )?code/, /pay now/],
     words: [/\bpay(ing|ment)?\b/, /\bcard\b/, /\bcash\b/],
-    reply: () => 'Payments on Findam use MTN Mobile Money or Orange Money, processed securely by MeSomb. You choose your network, enter your number, and approve the request on your phone with your PIN. Findam never sees your PIN. Cards and cash are not accepted on the site.',
+    reply: () => 'Payments on Findam use MTN Mobile Money. Press “Pay now” and dial the *126# code shown (it sends the exact amount to Findam’s MoMo number), confirm with your PIN, then type the transaction ID from your MoMo SMS and press “I have paid”. Findam confirms it and your purchase starts. Never share your PIN with anyone. Cards and cash are not accepted on the site.',
   },
   {
     id: 'contact',
@@ -69,15 +69,15 @@ const TOPICS = [
   },
   {
     id: 'location',
-    strong: [/exact location/, /where (is|are) (it|the house|the home|this)/, /directions?/, /how (do|can) i get there/, /\bgps\b/, /itin[ée]raire/, /adresse/, /\baddress\b/, /\bmap\b/, /\blocation\b/],
+    strong: [/exact location/, /where (is|are) (it|the house|the home|this)/, /directions?/, /how (do|can) i get there/, /\bgps\b/, /itin[ée]raire/, /adresse/, /\baddress\b/, /\bmaps?\b/, /google maps/, /satellite/, /\blocation\b/],
     words: [/\bwhere\b/],
-    reply: () => 'Every listing shows its neighbourhood and city. With an access pass you also see the house on a map (street or satellite) with an exact pin, and “Directions from my location” draws the route from where you are. On the search page, “See location on map” shows the area you searched.',
+    reply: () => 'Every listing shows its neighbourhood and city. With an access pass you also see the house on Google Maps (map or satellite) with an exact pin; “Directions from my location” draws the route from where you are, and “Open in Google Maps” starts turn-by-turn directions. On the search page, “See location on map” shows the area you searched.',
   },
   {
     id: 'referral',
     strong: [/refer/, /r[ée]f[ée]r/, /commission/, /\breward/, /recompense/, /r[ée]compense/, /programme/, /program\b/],
     words: [/\bearn\b/, /\bgain\b/, /make money/, /bonus/, /credit/],
-    reply: () => `${REFERRAL_PROGRAMME.name}: refer a landlord on the “Refer a landlord” page. Findam contacts and verifies them and lists their homes. When Findam has visited and confirmed one of their homes, the landlord pays your referral reward with Mobile Money and Findam sends it straight to your MTN or Orange number.${REFERRAL_PROGRAMME.reward ? ` ${REFERRAL_PROGRAMME.reward}` : ''}`,
+    reply: () => `${REFERRAL_PROGRAMME.name}: refer a landlord on the “Refer a landlord” page. Findam contacts and verifies them and lists their homes. Whenever a tenant pays to reach one of that landlord’s homes, or a home is rented, we notify you on the Refer page and the bell, so you can ask the landlord for your reward. The landlord pays you directly; Findam does not pay referral rewards.${REFERRAL_PROGRAMME.reward ? ` ${REFERRAL_PROGRAMME.reward}` : ''}`,
   },
   {
     id: 'list_property',
@@ -157,7 +157,7 @@ const TOPICS = [
   },
 ]
 
-const FALLBACK = 'I can help with finding a home, prices, the access pass, the distance-from-road extra, payments with MTN or Orange Money, exact locations, listing a property, alerts and the referral programme. Could you ask in a few more words?'
+const FALLBACK = 'I can help with finding a home, prices, the access pass, the distance-from-road extra, payments with MTN Mobile Money, exact locations, listing a property, alerts and the referral programme. Could you ask in a few more words?'
 
 export function answer(question, context = {}) {
   const fees = { room: 10000, studio: 15000, apartment: 20000, ...(context.fees || {}) }

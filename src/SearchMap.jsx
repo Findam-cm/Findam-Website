@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
+import { directionsLink, embedUrl } from './googleMaps.js'
 
-const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim()
-const CAMEROON = { lat: 5.7, lng: 10.8 }
+const CAMEROON = '5.7,10.8'
 
 function placeLabel(city, query) {
   const trimmed = query.trim()
@@ -12,30 +12,9 @@ function placeLabel(city, query) {
 }
 
 function embedSrc(place, origin, mode) {
-  const params = new URLSearchParams({ key: MAPS_KEY })
-  if (place && origin) {
-    params.set('origin', origin)
-    params.set('destination', place)
-    params.set('mode', mode)
-    return `https://www.google.com/maps/embed/v1/directions?${params.toString()}`
-  }
-  if (place) {
-    params.set('q', place)
-    return `https://www.google.com/maps/embed/v1/place?${params.toString()}`
-  }
-  params.set('center', `${CAMEROON.lat},${CAMEROON.lng}`)
-  params.set('zoom', '6')
-  return `https://www.google.com/maps/embed/v1/view?${params.toString()}`
-}
-
-function directionsLink(place, origin, mode) {
-  const params = new URLSearchParams({
-    api: '1',
-    destination: place,
-    travelmode: mode,
-  })
-  if (origin) params.set('origin', origin)
-  return `https://www.google.com/maps/dir/?${params.toString()}`
+  if (place && origin) return embedUrl({ origin, destination: place, travel: mode })
+  if (place) return embedUrl({ q: place, zoom: 14 })
+  return embedUrl({ center: CAMEROON, zoom: 6 })
 }
 
 export default function SearchMap({ city, query, compact = false }) {
@@ -61,11 +40,11 @@ export default function SearchMap({ city, query, compact = false }) {
     <section className={`search-map${compact ? ' compact' : ''}${routing ? ' routing' : ''}`} aria-label={heading}>
       <div className="search-map-head">
         <h2>{heading}</h2>
-        {MAPS_KEY && routing && <p>Route from {origin} to {place}</p>}
-        {MAPS_KEY && place && !routing && <p>Showing {place}</p>}
-        {MAPS_KEY && !place && <p>Showing Cameroon</p>}
+        {routing && <p>Route from {origin} to {place}</p>}
+        {place && !routing && <p>Showing {place}</p>}
+        {!place && <p>Showing Cameroon</p>}
       </div>
-      {MAPS_KEY && place && (
+      {place && (
         <form className="route-bar" onSubmit={(event) => { event.preventDefault(); setOrigin(originInput.trim()) }}>
           <label htmlFor={compact ? 'route-origin-property' : 'route-origin-search'}>
             Start from
@@ -84,26 +63,14 @@ export default function SearchMap({ city, query, compact = false }) {
           <a className="primary route-open" href={directionsLink(place, origin, mode)} target="_blank" rel="noreferrer">Open turn-by-turn</a>
         </form>
       )}
-      {MAPS_KEY ? (
-        <iframe
-          className="search-map-canvas"
-          title={routing ? `Directions to ${place}` : heading}
-          loading="lazy"
-          allowFullScreen
-          referrerPolicy="no-referrer-when-downgrade"
-          src={embedSrc(place, origin, mode)}
-        />
-      ) : (
-        <div className="search-map-fallback">
-          <p>The map is ready in the page, and it appears here as soon as a Google Maps Embed API key is added.</p>
-          <ol>
-            <li>In Google Cloud Console, enable the Maps Embed API and turn on billing.</li>
-            <li>Create an API key. Restrict it to your website addresses, and allow only the Maps Embed API.</li>
-            <li>Copy <code>.env.example</code> to <code>.env</code> in the Findam-Website folder and set <code>VITE_GOOGLE_MAPS_API_KEY</code>.</li>
-            <li>Restart the dev server. The key stays in <code>.env</code>, which should not be published.</li>
-          </ol>
-        </div>
-      )}
+      <iframe
+        className="search-map-canvas"
+        title={routing ? `Directions to ${place}` : heading}
+        loading="lazy"
+        allowFullScreen
+        referrerPolicy="no-referrer-when-downgrade"
+        src={embedSrc(place, origin, mode)}
+      />
       <p className="search-map-note">
         {routing
           ? 'The route ends at the neighbourhood centre. Open turn-by-turn for the full drive or walk. Leave the start blank to use your location in Google Maps.'

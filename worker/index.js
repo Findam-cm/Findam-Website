@@ -1,11 +1,10 @@
 import { seed } from './seed.js'
-import { latestPass, unlockHome } from './db.js'
-import { addAlert, addReferral, checkPostgres, createReward, deleteAlert, findAcceptedReferralByPhone, getReferral, getReward, listAlerts, listPendingReferrals, listRewards, markAlertsSeen, memberAccount, reviewReferral, rewardsForListing, transitionReward } from './db.js'
-import { applicationStatus, mesombConfigured } from './mesomb.js'
-import { landlordView, refreshReward, startCollect, startPayout } from './rewards.js'
-import { buyPass, passSettings, passSummary, passView, refreshPass, upgradePass } from './passes.js'
+import { addReferralNotice, getPassById, getRoadPassById, latestPass, listReferralNotices, markReferralNoticesSeen, pendingMomoPayments, recentMomoPayments, unlockHome } from './db.js'
+import { addAlert, addReferral, checkPostgres, deleteAlert, findAcceptedReferralByPhone, listAlerts, listPendingReferrals, markAlertsSeen, memberAccount, reviewReferral } from './db.js'
+import { momoPublic, payInstructions, readPaymentSettings, savePaymentSettings } from './momo.js'
+import { buyPass, decidePass, passSettings, passSummary, passView, upgradePass } from './passes.js'
 import { CATEGORIES, listingCategory } from '../src/category.js'
-import { buyRoadPass, readRoadDistance, refreshRoadPass, roadSettings, roadView } from './roadpass.js'
+import { buyRoadPass, decideRoadPass, readRoadDistance, roadSettings, roadView } from './roadpass.js'
 import { activeRoadPass, latestRoadPass } from './db.js'
 import { allowedOrigins, isAdmin, requireUser } from './session.js'
 import { EMPTY_FILTERS, describeFilters, matchesFilters } from '../src/filters.js'
@@ -119,18 +118,6 @@ async function setExactLocation(bucket, listingId, point) {
     }
     await writeCatalog(bucket, catalog)
     return { ok: true, id: String(listing.id), exact: listing.exact, lat: listing.lat, lng: listing.lng }
-  })
-}
-
-async function confirmVisit(bucket, listingId, adminEmail) {
-  return withCatalog(async () => {
-    const catalog = await readCatalog(bucket)
-    const listing = findListing(catalog, listingId)
-    if (!listing) return { error: 'That listing was not found.', status: 404 }
-    listing.visitConfirmedAt = new Date().toISOString()
-    listing.visitConfirmedBy = adminEmail
-    await writeCatalog(bucket, catalog)
-    return { listing }
   })
 }
 
@@ -333,7 +320,7 @@ async function setAvailability(bucket, listingId, user, admin, available) {
     listing.available = Boolean(available)
     listing.availabilityChangedAt = new Date().toISOString()
     await writeCatalog(bucket, catalog)
-    return { ok: true, id: String(listing.id), available: listing.available }
+    return { ok: true, id: String(listing.id), available: listing.available, listing }
   })
 }
 
@@ -343,6 +330,20 @@ function ownerView(listing) {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Tells the person who referred this home's landlord that a tenant paid for it (or it was rented),
+// so they can ask the landlord for their reward. Never blocks or breaks the main action.
+async function notifyReferrer(env, listing, kind, eventKey) {
+  try {
+    if (!env.DATABASE_URL || !listing?.phone || SAMPLE_IDS.has(String(listing.id))) return
+    const referral = await findAcceptedReferralByPhone(env.DATABASE_URL, listing.phone)
+    if (referral) await addReferralNotice(env.DATABASE_URL, { referral, listing, kind, eventKey })
+  } catch {}
+}
+
+function noticeView(notice) {
+  return { id: notice.id, kind: notice.kind, landlord: notice.landlord, listingId: notice.listing_id, title: notice.listing_title, place: notice.place, seen: notice.seen, createdAt: notice.created_at }
+}
 
 // Homes published after the alert was created that match it. "fresh" ones arrived since the user last looked.
 function alertMatches(catalog, alert) {
@@ -405,8 +406,8 @@ async function servePage(request, env, url) {
   const detail = path.match(/^\/homes\/([^/]+)$/)
   const payPage = /^\/pay\/[0-9a-f]{48}$/.test(path)
   if (payPage) {
-    title = 'Referral reward payment | Findam'
-    description = 'Pay a Findam referral reward with MTN Mobile Money or Orange Money.'
+    title = 'Referral reward | Findam'
+    description = 'Referral rewards are paid by the landlord directly to the person who referred them.'
   } else if (detail) {
     const catalog = await readCatalog(env.LISTINGS)
     const listing = [...catalog.listings, ...catalog.submissions].find((item) => String(item.id) === decodeURIComponent(detail[1]))
@@ -495,10 +496,11 @@ export default {
       if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
       const user = await requireUser(request, env)
       if (!user) return fail({ error: 'Sign in to see your alerts.' }, 401)
-      const [alerts, catalog] = await Promise.all([listAlerts(env.DATABASE_URL, user.id), readCatalog(env.LISTINGS)])
+      const [alerts, catalog, notices] = await Promise.all([listAlerts(env.DATABASE_URL, user.id), readCatalog(env.LISTINGS), listReferralNotices(env.DATABASE_URL, user.id)])
       const withMatches = alerts.map((alert) => ({ ...alert, matches: alertMatches(catalog, alert) }))
       const unread = new Set(withMatches.flatMap((alert) => alert.matches.filter((item) => item.fresh).map((item) => String(item.id)))).size
-      return fail({ alerts: withMatches, unread })
+        + notices.filter((notice) => !notice.seen).length
+      return fail({ alerts: withMatches, notices: notices.map(noticeView), unread })
     }
 
     if (url.pathname === '/api/alerts' && request.method === 'POST') {
@@ -516,6 +518,7 @@ export default {
       if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
       const user = await requireUser(request, env)
       if (!user) return fail({ error: 'Sign in to update your alerts.' }, 401)
+      await markReferralNoticesSeen(env.DATABASE_URL, user.id)
       return fail(await markAlertsSeen(env.DATABASE_URL, user.id))
     }
 
@@ -547,7 +550,9 @@ export default {
       if (typeof body.available !== 'boolean') return fail({ error: 'Say whether the home is available.' }, 400)
       const changed = await setAvailability(env.LISTINGS, decodeURIComponent(availabilityMatch[1]), user, isAdmin(user, env), body.available)
       if (changed.error) return fail({ error: changed.error }, changed.status)
-      return fail(changed)
+      const { listing: changedListing, ...result } = changed
+      if (!changed.available) await notifyReferrer(env, changedListing, 'rented', `rented:${changedListing.id}:${changedListing.availabilityChangedAt}`)
+      return fail(result)
     }
 
     // "/api/credits" is kept as an alias so pages already open in a browser keep working.
@@ -555,7 +560,8 @@ export default {
       if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
       const user = await requireUser(request, env)
       if (!user) return fail({ error: 'Sign in to see your account.' }, 401)
-      return fail({ ...(await memberAccount(env.DATABASE_URL, user.id)), admin: isAdmin(user, env) })
+      const [account, notices] = await Promise.all([memberAccount(env.DATABASE_URL, user.id), listReferralNotices(env.DATABASE_URL, user.id)])
+      return fail({ ...account, notices: notices.map(noticeView), admin: isAdmin(user, env) })
     }
 
     if (url.pathname === '/api/admin/referrals' && request.method === 'GET') {
@@ -591,23 +597,22 @@ export default {
 
     // ---- Road-distance add-on (separate charge) ----
     if (url.pathname === '/api/road-pass' && (request.method === 'GET' || request.method === 'POST')) {
-      const settings = roadSettings(env)
       const user = await requireUser(request, env)
-      const catalog = await readCatalog(env.LISTINGS)
+      const [catalog, momo] = await Promise.all([readCatalog(env.LISTINGS), readPaymentSettings(env)])
       const measured = [...catalog.listings, ...catalog.submissions].filter((item) => isPublicListing(item) && item.available !== false && item.roadDistance).length
+      const settings = { ...roadSettings(env), measured, configured: Boolean(momo.number), momo: momoPublic(momo) }
       if (request.method === 'GET') {
-        if (!user || !env.DATABASE_URL) return fail({ ...settings, measured, configured: mesombConfigured(env), active: null, pending: null, admin: false })
-        let latest = await latestRoadPass(env.DATABASE_URL, user.id)
-        if (latest?.status === 'pending') latest = await refreshRoadPass(env, env.DATABASE_URL, latest)
+        if (!user || !env.DATABASE_URL) return fail({ ...settings, active: null, pending: null, admin: false })
+        const latest = await latestRoadPass(env.DATABASE_URL, user.id)
         const active = await activeRoadPass(env.DATABASE_URL, user.id)
-        return fail({ ...settings, measured, configured: mesombConfigured(env), admin: isAdmin(user, env), active: roadView(active), pending: latest?.status === 'pending' ? roadView(latest) : null, lastFailed: latest?.status === 'failed' ? roadView(latest) : null })
+        return fail({ ...settings, admin: isAdmin(user, env), active: roadView(active), pending: latest?.status === 'pending' ? roadView(latest) : null, lastFailed: latest?.status === 'failed' ? roadView(latest) : null })
       }
       if (!user) return fail({ error: 'Sign in to add the distance from the road.' }, 401)
       if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
       const body = await request.json().catch(() => ({}))
-      const bought = await buyRoadPass(env, env.DATABASE_URL, user, { service: String(body.service || '').toUpperCase(), phone: body.phone })
+      const bought = await buyRoadPass(env, env.DATABASE_URL, user, { phone: body.phone, reference: body.reference }, momo)
       if (bought.error) return fail({ error: bought.error, pass: roadView(bought.pass) }, bought.status)
-      return fail({ ...settings, pass: roadView(bought.pass) })
+      return fail({ ...settings, pass: roadView(bought.pass), pending: bought.pass?.status === 'pending' ? roadView(bought.pass) : null })
     }
 
     // Every listing's distance from the road, only with an active road-distance add-on (admins always).
@@ -707,135 +712,71 @@ export default {
     }
 
     const contactMatch = url.pathname.match(/^\/api\/listings\/([^/]+)\/contact$/)
-    // ---- Referral reward payments (MeSomb) ----
-    const payMatch = url.pathname.match(/^\/api\/pay\/([0-9a-f]{48})$/)
-    if (payMatch && (request.method === 'GET' || request.method === 'POST')) {
-      if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
-      let reward = await getReward(env.DATABASE_URL, { token: payMatch[1] })
-      if (!reward) return fail({ error: 'This payment link is not valid.' }, 404)
-      const configured = mesombConfigured(env)
-      if (request.method === 'GET') {
-        if (configured) reward = await refreshReward(env, env.DATABASE_URL, reward)
-        return fail(landlordView(reward, configured))
-      }
-      if (!configured) return fail({ error: 'Mobile Money payments are not switched on yet. Please try again later.' }, 503)
-      const body = await request.json().catch(() => ({}))
-      const started = await startCollect(env, env.DATABASE_URL, reward, { service: String(body.service || '').toUpperCase(), phone: body.phone })
-      if (started.error) return fail({ error: started.error }, started.status)
-      return fail(landlordView(started.reward, configured))
+    // Old landlord payment links: referral rewards are now paid by the landlord directly to the referrer.
+    if (/^\/api\/pay\/[0-9a-f]{48}$/.test(url.pathname)) {
+      return fail({ error: 'Findam no longer collects referral rewards. The landlord pays the person who referred them directly.', closed: true }, 410)
     }
 
-    if (url.pathname.startsWith('/api/admin/') && /^\/api\/admin\/(payments|rewards|listings\/[^/]+\/(visit|reward-match))/.test(url.pathname)) {
+    // ---- Manual Mobile Money payments (admin) ----
+    if (url.pathname.startsWith('/api/admin/momo')) {
       if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
       const user = await requireUser(request, env)
       if (!user) return fail({ error: 'Sign in first.' }, 401)
-      if (!isAdmin(user, env)) return fail({ error: 'Only an admin can manage referral rewards.' }, 403)
+      if (!isAdmin(user, env)) return fail({ error: 'Only an admin can manage payments.' }, 403)
       const db = env.DATABASE_URL
-      const configured = mesombConfigured(env)
-      const payLink = (reward) => `${url.origin}/pay/${reward.token}`
-      const defaultAmount = Math.max(0, Math.round(Number(env.REFERRAL_REWARD_FCFA) || 0)) || null
 
-      if (url.pathname === '/api/admin/payments' && request.method === 'GET') {
-        let balance = null
-        let problem = null
-        if (configured) {
-          const status = await applicationStatus(env)
-          if (status.ok) balance = (status.data?.balances || []).reduce((sum, item) => sum + Number(item.value || 0), 0)
-          else problem = status.error
-        }
-        return fail({ configured, balance, problem, defaultAmount })
+      if (url.pathname === '/api/admin/momo' && request.method === 'GET') {
+        const [settings, pending, recent] = await Promise.all([readPaymentSettings(env), pendingMomoPayments(db), recentMomoPayments(db)])
+        return fail({ settings, pending, recent })
       }
 
-      if (url.pathname === '/api/admin/rewards' && request.method === 'GET') {
-        let rewards = await listRewards(db)
-        if (configured) {
-          const busy = rewards.filter((item) => item.status === 'collecting' || item.status === 'paying_out').slice(0, 5)
-          for (const item of busy) await refreshReward(env, db, item)
-          if (busy.length) rewards = await listRewards(db)
-        }
-        return fail({ rewards: rewards.map((item) => ({ ...item, payLink: payLink(item) })), configured })
-      }
-
-      const rewardAction = url.pathname.match(/^\/api\/admin\/rewards\/([0-9a-f-]{36})\/(payout|prompt|cancel)$/)
-      if (rewardAction && request.method === 'POST') {
-        const reward = await getReward(db, { id: rewardAction[1] })
-        if (!reward) return fail({ error: 'That reward was not found.' }, 404)
+      if (url.pathname === '/api/admin/momo/settings' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}))
-        if (rewardAction[2] === 'cancel') {
-          const cancelled = await transitionReward(db, reward.id, ['requested', 'collect_failed'], 'cancelled', { last_error: 'Cancelled by an admin.' })
-          if (!cancelled) return fail({ error: 'Only a reward that has not been paid can be cancelled.' }, 409)
-          return fail({ reward: { ...cancelled, payLink: payLink(cancelled) } })
-        }
-        if (!configured) return fail({ error: 'Connect MeSomb first: add the three MeSomb keys as Worker secrets.' }, 503)
-        const done = rewardAction[2] === 'payout'
-          ? await startPayout(env, db, reward, String(body.service || '').toUpperCase())
-          : await startCollect(env, db, reward, { service: String(body.service || '').toUpperCase(), phone: reward.landlord_phone })
-        if (done.error) return fail({ error: done.error }, done.status)
-        return fail({ reward: { ...done.reward, payLink: payLink(done.reward) } })
+        const saved = await savePaymentSettings(env, body, user.email)
+        if (saved.error) return fail({ error: saved.error }, saved.status)
+        return fail(saved)
       }
 
-      const listingAction = url.pathname.match(/^\/api\/admin\/listings\/([^/]+)\/(visit|reward-match)$/)
-      if (listingAction) {
-        const catalog = await readCatalog(env.LISTINGS)
-        const listing = findListing(catalog, decodeURIComponent(listingAction[1]))
-        if (!listing) return fail({ error: 'That listing was not found.' }, 404)
-        if (listingAction[2] === 'reward-match' && request.method === 'GET') {
-          const referral = listing.phone ? await findAcceptedReferralByPhone(db, listing.phone) : null
-          const existing = await rewardsForListing(db, listing.id)
-          return fail({
-            listing: { id: String(listing.id), title: listing.title, phone: listing.phone || null, visitConfirmedAt: listing.visitConfirmedAt || null },
-            referral: referral ? { id: referral.id, landlord: referral.contact_name, referrerEmail: referral.user_email, referrerPhone: referral.referrer_phone } : null,
-            rewards: existing.map((item) => ({ ...item, payLink: payLink(item) })),
-            defaultAmount,
-            configured,
-          })
-        }
-        if (listingAction[2] === 'visit' && request.method === 'POST') {
-          const body = await request.json().catch(() => ({}))
-          const confirmed = await confirmVisit(env.LISTINGS, listing.id, user.email)
-          if (confirmed.error) return fail({ error: confirmed.error }, confirmed.status)
-          if (!body.referralId) return fail({ ok: true, visitConfirmedAt: confirmed.listing.visitConfirmedAt, reward: null })
-          const amount = Math.round(Number(body.amount))
-          if (!Number.isFinite(amount) || amount < 100 || amount > 5000000) return fail({ error: 'Enter the reward amount in FCFA (at least 100).' }, 400)
-          if (!/^[0-9a-f-]{36}$/i.test(String(body.referralId))) return fail({ error: 'Choose the referral to reward.' }, 400)
-          const referral = await getReferral(db, body.referralId)
-          if (!referral || referral.status !== 'accepted') return fail({ error: 'Only an accepted landlord referral can be rewarded.' }, 400)
-          if (!listing.phone) return fail({ error: 'This listing has no landlord phone number to request the payment from.' }, 400)
-          const created = await createReward(db, {
-            referralId: referral.id,
-            listingId: String(listing.id),
-            listingTitle: listing.title,
-            amount,
-            landlordPhone: listing.phone,
-            referrerPhone: referral.referrer_phone,
-            referrerEmail: referral.user_email,
-          })
-          if (created.error) return fail({ error: created.error }, created.status)
-          return fail({ ok: true, visitConfirmedAt: confirmed.listing.visitConfirmedAt, reward: { ...created.reward, payLink: payLink(created.reward) } }, 201)
-        }
+      const decision = url.pathname.match(/^\/api\/admin\/momo\/(pass|road)\/([0-9a-f-]{36})\/(confirm|reject)$/)
+      if (decision && request.method === 'POST') {
+        const [, source, id, action] = decision
+        const done = source === 'road'
+          ? await decideRoadPass(db, await getRoadPassById(db, id), action)
+          : await decidePass(db, await getPassById(db, id), action)
+        if (!done) return fail({ error: 'This payment was already handled.' }, 409)
+        return fail({ ok: true, status: done.status })
       }
       return fail({ error: 'Not found.' }, 404)
     }
 
     // ---- Access pass ----
     if (url.pathname === '/api/pass' && (request.method === 'GET' || request.method === 'POST')) {
-      const settings = passSettings(env)
+      const momo = await readPaymentSettings(env)
+      const settings = { ...passSettings(env), configured: Boolean(momo.number), momo: momoPublic(momo) }
       const user = await requireUser(request, env)
       if (request.method === 'GET') {
-        if (!user || !env.DATABASE_URL) return fail({ ...settings, configured: mesombConfigured(env), active: null, pending: null, admin: false })
+        if (!user || !env.DATABASE_URL) return fail({ ...settings, active: null, pending: null, admin: false })
         const admin = isAdmin(user, env)
-        let latest = await latestPass(env.DATABASE_URL, user.id)
-        if (latest?.status === 'pending') latest = await refreshPass(env, env.DATABASE_URL, latest)
+        const latest = await latestPass(env.DATABASE_URL, user.id)
         const active = await passSummary(env.DATABASE_URL, user.id)
-        return fail({ ...settings, configured: mesombConfigured(env), admin, active, pending: latest?.status === 'pending' ? passView(latest) : null, lastFailed: latest?.status === 'failed' ? passView(latest) : null })
+        return fail({ ...settings, admin, active, pending: latest?.status === 'pending' ? passView(latest) : null, lastFailed: latest?.status === 'failed' ? passView(latest) : null })
       }
       if (!user) return fail({ error: 'Sign in to buy an access pass.' }, 401)
       if (!env.DATABASE_URL) return fail({ error: 'Postgres is not configured.' }, 500)
       const body = await request.json().catch(() => ({}))
-      const request_ = { service: String(body.service || '').toUpperCase(), phone: body.phone, tier: String(body.tier || 'room') }
-      const bought = body.upgrade ? await upgradePass(env, env.DATABASE_URL, user, request_) : await buyPass(env, env.DATABASE_URL, user, request_)
+      const input = { phone: body.phone, reference: body.reference, tier: String(body.tier || 'room') }
+      const bought = body.upgrade ? await upgradePass(env, env.DATABASE_URL, user, input, momo) : await buyPass(env, env.DATABASE_URL, user, input, momo)
       if (bought.error) return fail({ error: bought.error, pass: passView(bought.pass) }, bought.status)
-      return fail({ ...settings, pass: passView(bought.pass), active: await passSummary(env.DATABASE_URL, user.id) })
+      return fail({ ...settings, pass: passView(bought.pass), pending: bought.pass?.status === 'pending' ? passView(bought.pass) : null, active: await passSummary(env.DATABASE_URL, user.id) })
+    }
+
+    // The *126# code and number for a given amount (shown after "Pay now").
+    if (url.pathname === '/api/pay-code' && request.method === 'GET') {
+      const amount = Math.round(Number(url.searchParams.get('amount')))
+      if (!Number.isFinite(amount) || amount < 50 || amount > 1_000_000) return fail({ error: 'Invalid amount.' }, 400)
+      const instructions = payInstructions(await readPaymentSettings(env), amount)
+      if (!instructions) return fail({ error: 'Mobile Money payments are being set up.' }, 503)
+      return fail(instructions)
     }
 
     // A member spends one slot of their pass to unlock a home of their choice.
@@ -865,7 +806,8 @@ export default {
           if (!summary.slotsFor[category]) {
             return fail({ error: `This home is ${category === 'apartment' ? 'an apartment' : 'a studio'}. Upgrade to the ${CATEGORIES[category].pass} to unlock it.`, locked: true, needsUpgrade: category, category, active: summary, ...passSettings(env) }, 402)
           }
-          await unlockHome(env.DATABASE_URL, user.id, listing.id, CATEGORIES[category].rank)
+          const passId = await unlockHome(env.DATABASE_URL, user.id, listing.id, CATEGORIES[category].rank)
+          if (passId) await notifyReferrer(env, listing, 'paid', `paid:${passId}:${listing.id}`)
           summary = await passSummary(env.DATABASE_URL, user.id)
         }
         if (!summary?.homes.includes(String(listing.id))) {

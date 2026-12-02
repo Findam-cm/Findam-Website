@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { cities } from './data.js'
 import { REFERRAL_PROGRAMME as P } from './referral.js'
-import { formatFcfa } from './price.js'
 
 const EMPTY = { contactName: '', phone: '', city: '', neighbourhood: '', detail: '', referrerPhone: '' }
 
@@ -10,18 +9,18 @@ export function authHeadersFor(member) {
 }
 
 const STATUS = { pending: ['In review', 'pending'], accepted: ['Accepted', 'accepted'], rejected: ['Not accepted', 'rejected'] }
-const REWARD_STATUS = {
-  requested: 'waiting for the landlord to pay',
-  collecting: 'landlord is paying',
-  collect_failed: 'waiting for the landlord to pay',
-  paid: 'paid by the landlord, on its way to you',
-  paying_out: 'on its way to you',
-  payout_failed: 'paid by the landlord, Findam will send it to you shortly',
-  completed: 'sent to your Mobile Money ✓',
+
+// Text of a referral notice: a tenant paid for a referred landlord's home, or the home was rented.
+export function noticeText(notice) {
+  const home = `“${notice.title}”${notice.place ? ` in ${notice.place}` : ''}`
+  return notice.kind === 'rented'
+    ? `${home}, a home of ${notice.landlord || 'a landlord you referred'}, has been rented. You can ask the landlord for your referral reward.`
+    : `A tenant has paid on Findam to contact ${notice.landlord || 'a landlord you referred'} about ${home}. You can ask the landlord for your referral reward.`
 }
 
 export default function Refer({ member, go }) {
   const [referrals, setReferrals] = useState(null)
+  const [notices, setNotices] = useState([])
   const [form, setForm] = useState(EMPTY)
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -31,7 +30,7 @@ export default function Refer({ member, go }) {
     if (!member?.token) { setReferrals(null); return }
     fetch('/api/account', { headers: authHeadersFor(member) })
       .then((response) => response.ok ? response.json() : Promise.reject())
-      .then((payload) => setReferrals((payload.referrals || []).filter((item) => item.kind === 'landlord')))
+      .then((payload) => { setReferrals((payload.referrals || []).filter((item) => item.kind === 'landlord')); setNotices(payload.notices || []) })
       .catch(() => setReferrals([]))
   }, [member?.token])
 
@@ -46,7 +45,7 @@ export default function Refer({ member, go }) {
       if (!response.ok) throw new Error(payload.error || 'The referral could not be sent.')
       setReferrals((payload.referrals || []).filter((item) => item.kind === 'landlord'))
       setForm((current) => ({ ...EMPTY, referrerPhone: current.referrerPhone }))
-      setMessage({ tone: 'ok', text: 'Thank you. We will contact the landlord. After we visit and confirm one of their homes, the landlord pays your reward and it is sent to your Mobile Money number.' })
+      setMessage({ tone: 'ok', text: 'Thank you. We will contact the landlord and list their homes. When a tenant pays to reach one of their homes, we notify you here so you can ask the landlord for your reward.' })
     } catch (error) {
       setMessage({ tone: 'warn', text: error.message })
     } finally {
@@ -79,7 +78,7 @@ export default function Refer({ member, go }) {
         <fieldset>
           <legend>You</legend>
           <div className="field-grid">
-            <label className="span-2">Your Mobile Money number (MTN or Orange)<input required type="tel" inputMode="tel" value={form.referrerPhone} onChange={(event) => set({ referrerPhone: event.target.value })} placeholder="6XX XXX XXX" /><small>Your reward is sent to this number. It is never shown to the landlord or on the site.</small></label>
+            <label className="span-2">Your phone number<input required type="tel" inputMode="tel" value={form.referrerPhone} onChange={(event) => set({ referrerPhone: event.target.value })} placeholder="6XX XXX XXX" autoComplete="tel" /><small>So Findam can contact you about this referral. It is not shown on the site.</small></label>
           </div>
         </fieldset>
         {message ? <p className={`form-message ${message.tone}`} role="status">{message.text}</p> : null}
@@ -93,14 +92,17 @@ export default function Refer({ member, go }) {
         <ul className="ticks">{P.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
         {P.termsUrl ? <a className="secondary terms-link" href={P.termsUrl} target="_blank" rel="noreferrer">Read the full programme terms</a> : null}
         {member ? <>
+          <h3>Your referral notifications</h3>
+          {notices.length ? <ul className="notice-list">{notices.map((notice) => <li key={notice.id} className={notice.seen ? '' : 'unseen'}>
+            <span aria-hidden="true">{notice.kind === 'rented' ? '🏠' : '💰'}</span>
+            <div><p>{noticeText(notice)}</p><small>{new Date(notice.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></div>
+          </li>)}</ul> : <p className="muted">When a tenant pays to reach a home of a landlord you referred, you will be told here and on the bell.</p>}
           <h3>Landlords you referred</h3>
           {referrals === null ? <p className="muted">Loading…</p> : referrals.length ? <ul className="referral-list">{referrals.map((item) => {
             const [label, tone] = STATUS[item.status] || STATUS.pending
-            const rewards = Array.isArray(item.rewards) ? item.rewards : []
             return <li key={item.id} className="referral-item">
               <span><b>{item.contact_name}</b> · {item.neighbourhood}, {item.city}</span>
               <span className={`status-pill ${tone}`}>{label}</span>
-              {rewards.map((reward, index) => <small key={index} className="reward-line-item">{reward.listing}: {formatFcfa(reward.amount)} · {REWARD_STATUS[reward.status] || 'In progress'}</small>)}
             </li>
           })}</ul> : <p className="muted">No referrals yet. Your first one will appear here.</p>}
         </> : null}

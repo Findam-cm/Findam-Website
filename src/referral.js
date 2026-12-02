@@ -3,7 +3,7 @@
 export const REFERRAL_PROGRAMME = {
   name: 'Findam Referral Programme',
   // One line that sums up what the referrer gains.
-  promise: 'Refer a landlord to Findam and gain from their homes. When Findam has visited and confirmed a home of a landlord you referred, the landlord pays you a referral reward, straight to your Mobile Money.',
+  promise: 'Refer a landlord to Findam and gain from their homes. Whenever a tenant pays to reach one of that landlord’s homes on Findam, we notify you, so you can ask the landlord for your referral reward. The landlord pays you directly.',
   // Optional: a reward amount, e.g. 'You receive 10% of the first month’s rent for every home let.' Leave empty to hide.
   reward: '',
   // Optional: link to the full programme terms (PDF, Google Doc or a page). Leave empty to hide the button.
@@ -11,13 +11,13 @@ export const REFERRAL_PROGRAMME = {
   steps: [
     ['Refer a landlord', 'Send us the landlord’s name, phone number and area using the form below.'],
     ['We verify and list their homes', 'The Findam team calls the landlord, checks their homes and helps them list on Findam.'],
-    ['We visit and confirm', 'Findam visits the home and confirms it. The landlord then gets a secure link to pay your referral reward.'],
-    ['You gain', 'The landlord pays with MTN Mobile Money or Orange Money, and Findam sends the reward to your Mobile Money number.'],
+    ['We notify you', 'When a tenant pays to get the contact of one of their homes, or a home is rented, you get a notification on this page and on the bell.'],
+    ['You collect from the landlord', 'Contact the landlord and ask for your referral reward. The landlord pays you directly, not Findam.'],
   ],
   rules: [
     'You only gain from landlords you referred and that we accepted.',
-    'The reward is paid by the landlord, after Findam has visited and confirmed their home.',
+    'The referral reward is agreed with and paid by the landlord. Findam does not pay referral rewards.',
     'A landlord can only be referred once; the first accepted referral counts.',
-    'Give a Mobile Money number (MTN or Orange) that is in your name, so the reward reaches you.',
+    'Give a phone number where Findam can reach you about your referrals.',
   ],
 }

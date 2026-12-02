@@ -1,10 +1,11 @@
-// Road-distance add-on: a member pays a small separate fee (MeSomb collect) to see every listing's
-// distance from the main road for a limited time. It is its own charge, its own table and its own
-// MeSomb product line, never combined with the access pass.
+// Road-distance add-on: a member pays a small separate fee to see every listing's distance from the
+// main road for a limited time. It is its own charge, its own table and its own payment, never
+// combined with the access pass. Paid by manual MTN Mobile Money (see momo.js) and confirmed by an admin.
 //
 // Settings (Worker vars or secrets): ROAD_PASS_FCFA (default 1000), ROAD_PASS_HOURS (default 48).
-import { checkTransactions, collect, localNumber, mesombConfigured, transactionStatus } from './mesomb.js'
-import { activeRoadPass, createRoadPass, latestRoadPass, settleRoadPass } from './db.js'
+import { readPaymentClaim } from './momo.js'
+import { activeRoadPass, createRoadPass, latestRoadPass, momoRefUsed, settleRoadPass } from './db.js'
+import { NOT_FOUND_MESSAGE } from './passes.js'
 
 export function roadSettings(env) {
   const fee = Math.round(Number(env.ROAD_PASS_FCFA))
@@ -17,54 +18,28 @@ export function roadSettings(env) {
 
 export function roadView(pass) {
   if (!pass) return null
-  return { id: pass.id, status: pass.status, amount: pass.amount, hours: pass.hours, expiresAt: pass.expires_at, paidAt: pass.paid_at, error: pass.last_error }
+  return { id: pass.id, status: pass.status, amount: pass.amount, hours: pass.hours, expiresAt: pass.expires_at, paidAt: pass.paid_at, reference: pass.momo_ref || null, createdAt: pass.created_at, error: pass.last_error }
 }
 
-async function applyResult(db, pass, status, message) {
-  if (status === 'SUCCESS') return (await settleRoadPass(db, pass.id, 'active')) || pass
-  if (status === 'FAILED') return (await settleRoadPass(db, pass.id, 'failed', message || 'The payment was not approved.')) || pass
-  return pass
-}
-
-export async function buyRoadPass(env, db, user, { service, phone }) {
-  if (!mesombConfigured(env)) return { error: 'Mobile Money payments are not switched on yet. Please try again later.', status: 503 }
-  const payer = localNumber(phone)
-  if (!payer) return { error: 'Enter a Cameroon Mobile Money number, for example 677 12 34 56.', status: 400 }
-  if (service !== 'MTN' && service !== 'ORANGE') return { error: 'Choose MTN Mobile Money or Orange Money.', status: 400 }
+export async function buyRoadPass(env, db, user, { phone, reference }, momo) {
+  if (!momo?.number) return { error: 'Mobile Money payments are being set up. Please try again a little later.', status: 503 }
   const current = await activeRoadPass(db, user.id)
   if (current) return { pass: current, alreadyActive: true }
-  const pending = await latestRoadPass(db, user.id)
-  if (pending?.status === 'pending' && Date.now() - Date.parse(pending.created_at) < 3 * 60 * 1000) {
-    return { error: 'A payment is already waiting for your approval. Check your phone.', status: 409, pass: pending }
-  }
+  const claim = readPaymentClaim({ phone, reference })
+  if (claim.error) return claim
+  const latest = await latestRoadPass(db, user.id)
+  if (latest?.status === 'pending') return { error: 'Your last payment is still being checked. You will see it here as soon as it is confirmed.', status: 409, pass: latest }
+  if (await momoRefUsed(db, claim.ref)) return { error: 'This transaction ID has already been sent. Each MoMo payment can only be used once.', status: 409 }
   const { fee, hours } = roadSettings(env)
   const trx = `rd${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
-  const pass = await createRoadPass(db, { userId: user.id, email: user.email, amount: fee, hours, trx, service, phone: payer })
-  const result = await collect(env, {
-    amount: fee,
-    service,
-    payer,
-    trxID: trx,
-    products: [{ name: `Findam distance from road (${hours} hours)`, category: 'Road distance add-on', quantity: 1, amount: fee }],
-  })
-  if (!result.ok) {
-    if (result.status >= 400 && result.status < 500) return { pass: await applyResult(db, pass, 'FAILED', result.error) }
-    return { pass: (await settleRoadPass(db, pass.id, 'pending', result.error)) || pass }
-  }
-  return { pass: await applyResult(db, pass, transactionStatus(result.data), result.data?.message || result.data?.transaction?.message) }
+  const pass = await createRoadPass(db, { userId: user.id, email: user.email, amount: fee, hours, trx, service: 'MTN', phone: claim.payer, momoRef: claim.ref })
+  return { pass }
 }
 
-export async function refreshRoadPass(env, db, pass) {
-  if (!pass || pass.status !== 'pending' || !mesombConfigured(env)) return pass
-  const result = await checkTransactions(env, [pass.trx])
-  if (!result.ok) return pass
-  const list = Array.isArray(result.data) ? result.data : result.data?.results || []
-  const found = list.find((item) => [item.trxID, item.external_id, item.reference].includes(pass.trx)) || (list.length === 1 ? list[0] : null)
-  if (!found) {
-    if (Date.now() - Date.parse(pass.created_at) > 15 * 60 * 1000) return (await settleRoadPass(db, pass.id, 'failed', 'The payment was not completed.')) || pass
-    return pass
-  }
-  return applyResult(db, pass, transactionStatus(found), found.message)
+// Admin decision: 'confirm' starts the 48 hours from now, 'reject' fails the claim.
+export async function decideRoadPass(db, pass, action) {
+  if (!pass || pass.status !== 'pending') return null
+  return settleRoadPass(db, pass.id, action === 'reject' ? 'failed' : 'active', action === 'reject' ? NOT_FOUND_MESSAGE : undefined)
 }
 
 // Validates a distance entered by a landlord or admin: metres (1 to 20,000) and an optional road name.

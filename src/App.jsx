@@ -179,6 +179,14 @@ function App() {
     } catch {}
   }, [member?.token])
   useEffect(() => { if (authReady) loadPass() }, [authReady, member?.token, loadPass])
+  // While a MoMo payment is being checked by Findam, look again every 30 seconds so it unlocks by itself.
+  useEffect(() => {
+    if (!passInfo?.pending || passModal) return undefined
+    const timer = window.setInterval(async () => {
+      await loadPass()
+    }, 30000)
+    return () => window.clearInterval(timer)
+  }, [passInfo?.pending?.id, Boolean(passModal), loadPass])
   const passClock = useClock(passInfo?.active?.expiresAt, () => { loadPass(); setToast({ text: 'Your access pass has ended. All homes are locked again.', long: true }) })
   const passLeft = timeLeft(passInfo?.active?.expiresAt, passClock)
   // Road-distance add-on: its own status, its own 48-hour clock, separate from the access pass.
@@ -190,6 +198,11 @@ function App() {
     } catch {}
   }, [member?.token])
   useEffect(() => { if (authReady) loadRoad() }, [authReady, member?.token, loadRoad])
+  useEffect(() => {
+    if (!roadInfo?.pending || roadPrompt) return undefined
+    const timer = window.setInterval(loadRoad, 30000)
+    return () => window.clearInterval(timer)
+  }, [roadInfo?.pending?.id, Boolean(roadPrompt), loadRoad])
   const roadClock = useClock(roadInfo?.active?.expiresAt, () => { loadRoad(); setToast({ text: 'Your road-distance add-on has ended. Distances are hidden again.', long: true }) })
   const roadLeft = timeLeft(roadInfo?.active?.expiresAt, roadClock)
   const roadOn = Boolean(member && (roadInfo?.admin || roadLeft))
@@ -224,7 +237,7 @@ function App() {
       const response = await fetch('/api/alerts', { headers: authHeadersFor(member) })
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(payload.error || 'Your alerts could not be loaded.')
-      setAlertsData({ alerts: payload.alerts || [], unread: payload.unread || 0, loading: false, error: '' })
+      setAlertsData({ alerts: payload.alerts || [], notices: payload.notices || [], unread: payload.unread || 0, loading: false, error: '' })
     } catch (error) {
       setAlertsData((current) => ({ ...current, loading: false, error: error.message }))
     }
@@ -248,7 +261,7 @@ function App() {
     try { announced = Number(sessionStorage.getItem('findam-announced') || 0) } catch {}
     if (unread <= announced) return
     try { sessionStorage.setItem('findam-announced', String(unread)) } catch {}
-    const note = new window.Notification(`${unread} new ${unread === 1 ? 'home matches' : 'homes match'} your alerts`, { body: 'Open Findam to see them.', tag: 'findam-alerts' })
+    const note = new window.Notification(`${unread} new Findam ${unread === 1 ? 'notification' : 'notifications'}`, { body: 'New homes for your alerts or updates on your referrals. Open Findam to see them.', tag: 'findam-alerts' })
     note.onclick = () => { window.focus(); navigate('/notifications') }
   }, [alertsData.unread])
 
@@ -614,7 +627,7 @@ function Detail({ listing, loaded, all, back, member, go, navigate, onOpen, save
           <b>🔒 Contact and exact location are locked</b>
           <p>{active ? `You have used all ${active.maxHomes} homes on your pass.` : `This is ${category === 'apartment' ? 'an apartment' : category === 'studio' ? 'a studio' : 'a room'}. The ${CATEGORIES[category]?.pass} lets you choose up to ${homesPerPass} homes and see each landlord’s phone number and exact location for ${hours} hours.`}</p>
           <button className="primary" onClick={unlock}>{!member ? 'Sign in to unlock' : active ? `Get a new pass · from ${fee}` : `Get the ${CATEGORIES[category]?.pass} · ${fee}`}</button>
-          <small>{member ? `${homesPerPass} homes · ${hours} hours · MTN or Orange Money` : 'Creating an account is free and takes under a minute.'}</small>
+          <small>{member ? `${homesPerPass} homes · ${hours} hours · MTN Mobile Money` : 'Creating an account is free and takes under a minute.'}</small>
         </div>}
       {!unlocked && !listing.sample ? <p className="pass-level-note">{categoryName} · unlocks with the {CATEGORIES[category]?.pass} or higher</p> : null}
       {listing.sample ? <div className="verified">Sample listing. A house finder has not inspected this home.</div> : <div className="verified">Accepted by an admin and visible to house seekers.</div>}
@@ -737,7 +750,7 @@ function Saved({ listings, onOpen, savedIds, onSave, go }) { return <section cla
 function HelpBot({ go, navigate, passInfo, roadInfo }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
-  const [messages, setMessages] = useState([{ from: 'bot', text: 'Hi! I am Findam Bot. Ask me about homes, prices, the access pass, paying with MTN or Orange Money, listing a property or the referral programme.' }])
+  const [messages, setMessages] = useState([{ from: 'bot', text: 'Hi! I am Findam Bot. Ask me about homes, prices, the access pass, paying with MTN Mobile Money, listing a property or the referral programme.' }])
   const botReply = (text) => answer(text, { fee: passInfo?.fee, fees: passInfo?.fees, hours: passInfo?.hours, homes: passInfo?.homes, roadFee: roadInfo?.fee, roadHours: roadInfo?.hours }).text
   const sendMessage = (event) => { event.preventDefault(); const text = message.trim(); if (!text) return; setMessages((current) => [...current, { from: 'user', text }, { from: 'bot', text: botReply(text) }]); setMessage('') }
   const quickReply = (text) => setMessages((current) => [...current, { from: 'user', text }, { from: 'bot', text: botReply(text) }])

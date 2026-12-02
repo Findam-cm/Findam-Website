@@ -20,6 +20,12 @@ not_found_handling = "single-page-application"
 # return real 404s and add link-preview tags for each listing.
 run_worker_first = true
 
+# Findam's MTN Mobile Money number for manual payments (customers dial *126# and pay this number).
+# An admin can change these in Admin → Payments; the saved values there take priority.
+[vars]
+MOMO_NUMBER = "678113549"
+MOMO_NAME = "JUSTIN ASONGANYI NKENG"
+
 [[r2_buckets]]
 binding = "LISTINGS"
 bucket_name = "findam-listings"

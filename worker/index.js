@@ -474,6 +474,43 @@ async function servePage(request, env, url) {
   return withHeaders(response, url.pathname)
 }
 
+const AUTH_DROP_HEADERS = ['host', 'content-length', 'connection', 'accept-encoding', 'cf-connecting-ip', 'cf-ipcountry', 'cf-ray', 'cf-visitor', 'x-forwarded-for', 'x-forwarded-proto', 'x-real-ip']
+
+// Forwards /api/auth/* to Neon Auth and hands its cookies back as this site's own cookies.
+async function proxyAuth(request, env, url) {
+  const base = String(env.NEON_AUTH_BASE_URL || '').replace(/\/$/, '')
+  if (!base.startsWith('https://')) return new Response(JSON.stringify({ error: 'Sign-in is not configured.' }), { status: 500, headers: { 'content-type': 'application/json' } })
+  const target = `${base}${url.pathname.slice('/api/auth'.length)}${url.search}`
+  const headers = new Headers(request.headers)
+  for (const name of AUTH_DROP_HEADERS) headers.delete(name)
+  const origin = (request.headers.get('origin') || '').replace(/\/$/, '')
+  headers.set('origin', origin && allowedOrigins(env).has(origin) ? origin : SITE)
+  const hasBody = !['GET', 'HEAD'].includes(request.method)
+  let upstream
+  try {
+    upstream = await fetch(target, { method: request.method, headers, body: hasBody ? await request.arrayBuffer() : undefined, redirect: 'manual', signal: AbortSignal.timeout(20000) })
+  } catch {
+    return new Response(JSON.stringify({ message: 'Sign-in is not reachable right now. Try again in a moment.' }), { status: 502, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+  }
+  const out = new Headers()
+  for (const [name, value] of upstream.headers) {
+    const key = name.toLowerCase()
+    if (key === 'set-cookie' || key.startsWith('access-control-') || key === 'content-length' || key === 'content-encoding' || key === 'transfer-encoding') continue
+    out.append(name, value)
+  }
+  const cookies = typeof upstream.headers.getSetCookie === 'function' ? upstream.headers.getSetCookie() : (upstream.headers.get('set-cookie') ? [upstream.headers.get('set-cookie')] : [])
+  for (const cookie of cookies) {
+    // Host-only cookie on this site; Lax is enough for first-party requests and survives Safari's rules.
+    const parts = cookie.split(';').map((part) => part.trim()).filter((part) => part && !/^(domain|samesite|partitioned)\b/i.test(part))
+    if (!parts.some((part) => /^path=/i.test(part))) parts.push('Path=/')
+    else for (let i = 1; i < parts.length; i += 1) if (/^path=/i.test(parts[i])) parts[i] = 'Path=/'
+    parts.push('SameSite=Lax')
+    out.append('set-cookie', parts.join('; '))
+  }
+  out.set('cache-control', 'no-store')
+  return new Response(upstream.status === 204 || upstream.status === 304 ? null : upstream.body, { status: upstream.status, headers: securityHeaders(out, url.pathname) })
+}
+
 async function sitemap(env) {
   const catalog = await readCatalog(env.LISTINGS)
   const pages = ['/', '/homes', '/cities', '/how-it-works', '/list', '/refer', ...catalog.cities.map((city) => `/homes?city=${city.toLowerCase()}`)]
@@ -501,6 +538,9 @@ export default {
       const site = String(env.SITE_URL || 'http://127.0.0.1:5173/').trim()
       return fail({ ok: true, site, message: 'This address is the Findam API. Open the site URL to use the website.' })
     }
+    // Sign-in runs through this site so the session cookie is first-party. Browsers that block
+    // third-party cookies (Safari, iPhones, many in-app browsers) would otherwise lose the session.
+    if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) return proxyAuth(request, env, url)
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(request, env) })
     if (!env.LISTINGS) return fail({ error: 'R2 bucket LISTINGS is not connected.' }, 500)
 

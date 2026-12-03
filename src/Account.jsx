@@ -69,9 +69,14 @@ export default function Account({ member, onMember, referralCount, savedCount, a
         ? await authClient.signUp.email({ name: cleanName || email.split('@')[0] || 'Member', email: email.trim(), password })
         : await authClient.signIn.email({ email: email.trim(), password })
       if (result?.error) throw result.error
-      const sessionResult = await authClient.getSession()
-      const session = sessionResult.data?.session
-      const user = sessionResult.data?.user
+      let sessionResult = await authClient.getSession().catch(() => null)
+      if (!sessionResult?.data?.session) {
+        await new Promise((resolve) => setTimeout(resolve, 800))
+        sessionResult = await authClient.getSession({ fetchOptions: { headers: { 'X-Force-Fetch': 'true' } } }).catch(() => null)
+      }
+      // Last resort: the sign-in reply itself carries the session token and the user.
+      const session = sessionResult?.data?.session || (result?.data?.token ? { token: result.data.token } : null)
+      const user = sessionResult?.data?.user || result?.data?.user
       setPassword('')
       setConfirm('')
       if (session?.token && user) {
@@ -81,7 +86,7 @@ export default function Account({ member, onMember, referralCount, savedCount, a
         setWelcome({ name: cleanName, email: email.trim(), signedIn: false })
         setMode('signin')
       } else {
-        setMessage('Signed in, but the session could not be read. Reload the page.')
+        setMessage('Signed in, but this browser did not keep the session. Allow cookies for usefindam.com (or open the site in Chrome or Safari instead of an in-app browser), then sign in again.')
       }
     } catch (error) {
       setMessage(friendlyError(error, mode))

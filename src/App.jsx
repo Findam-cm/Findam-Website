@@ -433,7 +433,7 @@ function App() {
       setPassModal(false)
       loadPass()
       if (data?.active) setPassInfo((current) => ({ ...(current || {}), ...data, pending: null }))
-      setToast({ text: `Pass active. Open the homes you like best and press “Unlock this home” (up to ${passInfo?.homes || 4} homes, ${passInfo?.hours || 48} hours).`, long: true })
+      setToast({ text: `Pass active. Open the homes you like best and press “Unlock this home” (up to ${passInfo?.homes || 2} homes, ${passInfo?.hours || 48} hours).`, long: true })
     }} /> : null}
     <Footer navigate={navigate} />
   </>
@@ -502,7 +502,7 @@ function Home({ listings: homeListings, filters, update, search, onOpen, savedId
       return <Link key={city} to={homesLink({ city })} navigate={navigate} className="city-card"><b>{city}</b><span>{count} {count === 1 ? 'home' : 'homes'} available</span><span className="city-links"><span>Rent</span><span>Sale</span><span>Guest houses</span></span></Link>
     })}</div></section>
     <section className="shell role-section"><Role icon="⌂" title="I'm a Landlord" text="List your property and get serious tenants faster." action="List Property" onClick={() => go('list')} /><Role icon="⌕" title="I'm a House Seeker" text="Find verified properties that match your needs." action="Start Searching" onClick={() => go('listings')} /><Role icon="♙" title="I know a landlord" text="Refer them to Findam and gain when their homes are let." action="Refer a landlord" onClick={() => go('refer')} /></section>
-    <section className="workflow-preview"><div className="shell"><p className="kicker">HOW FINDAM WORKS</p><h2>Verified from visit to move-in.</h2><div className="steps"><Step number="1" title="Search" text="Filter by city, budget, bedrooms and type." /><Step number="2" title="Browse accepted homes" text="Only homes an admin has accepted appear publicly. Sample cards are marked." /><Step number="3" title="Unlock the contact" text="One access pass unlocks the landlord’s phone and exact location of 4 homes you choose, for 48 hours." /><Step number="4" title="Schedule viewing" text="Choose a time to see the home." /><Step number="5" title="Move in" text="Your agent supports the handover." /></div><p className="workflow-more"><Link to="/how-it-works" navigate={navigate} className="text-button">Read how Findam verifies homes →</Link></p></div></section>
+    <section className="workflow-preview"><div className="shell"><p className="kicker">HOW FINDAM WORKS</p><h2>Verified from visit to move-in.</h2><div className="steps"><Step number="1" title="Search" text="Filter by city, budget, bedrooms and type." /><Step number="2" title="Browse accepted homes" text="Only homes an admin has accepted appear publicly. Sample cards are marked." /><Step number="3" title="Unlock the contact" text="One access pass unlocks the landlord’s phone and exact location of 2 homes you choose, for 48 hours." /><Step number="4" title="Schedule viewing" text="Choose a time to see the home." /><Step number="5" title="Move in" text="Your agent supports the handover." /></div><p className="workflow-more"><Link to="/how-it-works" navigate={navigate} className="text-button">Read how Findam verifies homes →</Link></p></div></section>
   </>
 }
 
@@ -549,11 +549,11 @@ function Detail({ listing, loaded, all, back, member, go, navigate, onOpen, save
   const similar = all.filter((item) => item.id !== listing.id && item.city === listing.city && isAvailable(item)).slice(0, 4)
   const photos = listing.photos || []
   const unlock = () => { if (!member) go('account'); else if (upgradeFrom) onUnlock({ mode: 'upgrade', minTier: category, upgradeFrom }); else onUnlock({ minTier: category }) }
-  const fees = passInfo?.fees || { room: 10000, studio: 15000, apartment: 20000 }
-  const fee = formatFcfa(fees[category] || passInfo?.fee || 10000)
+  const fees = passInfo?.fees || { room: 15000, studio: 20000, apartment: 25000 }
+  const fee = formatFcfa(fees[category] || passInfo?.fee || 15000)
   const categoryName = CATEGORIES[category]?.short || 'Room'
   const hours = passInfo?.hours || 48
-  const homesPerPass = passInfo?.homes || 4
+  const homesPerPass = passInfo?.homes || 2
   const useSlot = async () => {
     setUnlocking(true)
     setDetailsError('')

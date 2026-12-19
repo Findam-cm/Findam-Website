@@ -39,7 +39,7 @@ const TOPICS = [
   },
   {
     id: 'pass',
-    strong: [/access pass/, /\bpass\b/, /\bunlock/, /subscri/, /abonnement/, /d[ée]bloqu/, /(24|48) ?h(ours?)?\b/, /\block(ed)?\b/, /how many (homes|houses)/, /\b(4|four) (homes|houses)/, /(open|unlock) (more|another|other) (homes?|houses?)/, /\bupgrad/, /(rooms?|studio|apartment) pass/, /(studio|apartment).*(price|cost|how much|pay)/, /(how much|cost|price|pay).*(contact|number|unlock|location|landlord)/, /(contact|number|location).*(cost|pay|price|how much)/, /cost to (see|get|unlock|call)/],
+    strong: [/access pass/, /\bpass\b/, /\bunlock/, /subscri/, /abonnement/, /d[ée]bloqu/, /(24|48) ?h(ours?)?\b/, /\block(ed)?\b/, /how many (homes|houses)/, /\b(2|two|4|four) (homes|houses)/, /(open|unlock) (more|another|other) (homes?|houses?)/, /\bupgrad/, /(rooms?|studio|apartment) pass/, /(studio|apartment).*(price|cost|how much|pay)/, /(how much|cost|price|pay).*(contact|number|unlock|location|landlord)/, /(contact|number|location).*(cost|pay|price|how much)/, /cost to (see|get|unlock|call)/],
     words: [/\bfee\b/],
     reply: (c) => `An access pass lets you choose up to ${c.homes} homes you like best and see each landlord’s phone number and the exact location for ${c.hours} hours. It costs ${n.format(c.fees.room)} FCFA for rooms and self-contained units, ${n.format(c.fees.studio)} FCFA if your homes include a studio, and ${n.format(c.fees.apartment)} FCFA if they include an apartment or house. Pay with MTN Mobile Money using the *126# code shown after “Pay now”, send us the transaction ID, and once Findam confirms it, open each home and press “Unlock this home”. You can upgrade later by paying only the difference. After ${c.hours} hours, all of them lock again.`,
   },
@@ -160,9 +160,9 @@ const TOPICS = [
 const FALLBACK = 'I can help with finding a home, prices, the access pass, the distance-from-road extra, payments with MTN Mobile Money, exact locations, listing a property, alerts and the referral programme. Could you ask in a few more words?'
 
 export function answer(question, context = {}) {
-  const fees = { room: 10000, studio: 15000, apartment: 20000, ...(context.fees || {}) }
+  const fees = { room: 15000, studio: 20000, apartment: 25000, ...(context.fees || {}) }
   if (context.fee && !context.fees) fees.room = context.fee
-  const c = { fee: fees.room, fees, hours: context.hours || 48, homes: context.homes || 4, roadFee: context.roadFee || 1000, roadHours: context.roadHours || 48 }
+  const c = { fee: fees.room, fees, hours: context.hours || 48, homes: context.homes || 2, roadFee: context.roadFee || 1000, roadHours: context.roadHours || 48 }
   const q = String(question || '').toLowerCase().normalize('NFC').replace(/\s+/g, ' ').trim()
   if (!q) return { id: 'empty', text: FALLBACK }
   let best = null

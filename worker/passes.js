@@ -4,11 +4,11 @@
 // Payments are manual for now (see momo.js): the member dials the *126# code, sends us the MoMo
 // transaction ID, and the pass starts when an admin confirms the money arrived.
 //
-// Levels (see src/category.js): Rooms 10,000 / Studio 15,000 / Apartment 20,000 FCFA by default.
+// Levels (see src/category.js): Rooms 15,000 / Studio 20,000 / Apartment 25,000 FCFA by default.
 // A pass covers its own category and smaller ones; it can be upgraded later by paying the difference.
 //
 // Settings (Worker vars or secrets): ACCESS_PASS_FCFA, ACCESS_PASS_STUDIO_FCFA, ACCESS_PASS_APARTMENT_FCFA,
-// ACCESS_PASS_HOURS (default 48), ACCESS_PASS_HOMES (default 4).
+// ACCESS_PASS_HOURS (default 48), ACCESS_PASS_HOMES (default 2).
 import { readPaymentClaim } from './momo.js'
 import { activePassesWithHomes, applyUpgrade, createPass, latestPass, momoRefUsed, settlePass } from './db.js'
 import { CATEGORIES, passFees } from '../src/category.js'
@@ -21,7 +21,7 @@ export function passSettings(env) {
     fee: fees.room,
     fees,
     hours: Number.isFinite(hours) && hours >= 1 && hours <= 24 * 31 ? hours : 48,
-    homes: Number.isFinite(homes) && homes >= 1 && homes <= 100 ? homes : 4,
+    homes: Number.isFinite(homes) && homes >= 1 && homes <= 100 ? homes : 2,
   }
 }
 

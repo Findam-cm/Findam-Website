@@ -167,12 +167,12 @@ export default function Account({ member, onMember, referralCount, savedCount, a
           <b>{active ? `🔓 ${TIER_NAMES[active.tier] || 'Access pass'} active · ${passLeft} left` : '🔒 Contacts and locations are locked'}</b>
           <p>{active
             ? `${active.slotsLeft} of ${active.maxHomes} ${active.maxHomes === 1 ? 'home' : 'homes'} left to unlock. Open a home and press “Unlock this home”. Your unlocked homes are listed below.`
-            : `A pass unlocks the landlord’s phone number and exact location of ${passInfo?.homes || 4} homes you choose, for ${passInfo?.hours || 48} hours: ${formatFcfa(passInfo?.fees?.room || 10000)} for rooms, ${formatFcfa(passInfo?.fees?.studio || 15000)} including studios, ${formatFcfa(passInfo?.fees?.apartment || 20000)} including apartments.`}</p>
+            : `A pass unlocks the landlord’s phone number and exact location of ${passInfo?.homes || 2} homes you choose, for ${passInfo?.hours || 48} hours: ${formatFcfa(passInfo?.fees?.room || 15000)} for rooms, ${formatFcfa(passInfo?.fees?.studio || 20000)} including studios, ${formatFcfa(passInfo?.fees?.apartment || 25000)} including apartments.`}</p>
           {passInfo?.pending ? <p className="pay-pending">⏳ Your payment of {formatFcfa(passInfo.pending.amount)} (transaction ID {passInfo.pending.reference}) is being checked. It starts as soon as it is confirmed.</p> : null}
           {!passInfo?.pending && passInfo?.lastFailed && !active ? <p className="pay-pending failed">Your last payment (transaction ID {passInfo.lastFailed.reference}) could not be confirmed. Check the ID in your MoMo SMS and send it again.</p> : null}
           {unlockedHomes.length ? <ul className="unlocked-homes">{unlockedHomes.map((item) => <li key={item.id}><a href={`/homes/${encodeURIComponent(item.id)}`} onClick={(event) => { event.preventDefault(); onOpenListing?.(item) }}>{item.title}</a> · {item.neighbourhood}, {item.city}</li>)}</ul> : null}
         </div>
-        {active && active.slotsLeft > 0 ? null : <button className="primary" onClick={() => onUnlock({})}>{active ? 'Get a new pass' : 'Get a pass'} · from {formatFcfa(passInfo?.fees?.room || passInfo?.fee || 10000)}</button>}
+        {active && active.slotsLeft > 0 ? null : <button className="primary" onClick={() => onUnlock({})}>{active ? 'Get a new pass' : 'Get a pass'} · from {formatFcfa(passInfo?.fees?.room || passInfo?.fee || 15000)}</button>}
       </div>
     })()}
     {roadInfo && !roadInfo.admin ? <div className={`pass-card road-card${roadLeft ? ' on' : ''}`}>

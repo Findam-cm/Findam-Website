@@ -1,8 +1,8 @@
 // Home categories and access-pass levels, shared by the website and the Worker.
 // A pass level covers its own category and every smaller one:
-//   room (10,000)  ->  rooms and self-contained units
-//   studio (15,000) -> also studios
-//   apartment (20,000) -> also apartments, flats, houses, duplexes, guest houses and homes for sale
+//   room (15,000)  ->  rooms and self-contained units
+//   studio (20,000) -> also studios
+//   apartment (25,000) -> also apartments, flats, houses, duplexes, guest houses and homes for sale
 
 export const CATEGORIES = {
   room: { rank: 1, label: 'Room / self-contained', short: 'Room', pass: 'Rooms pass' },
@@ -39,8 +39,8 @@ export function passFees(env = {}) {
     return Number.isFinite(n) && n >= 50 ? n : fallback
   }
   return {
-    room: pick(env.ACCESS_PASS_FCFA, 10000),
-    studio: pick(env.ACCESS_PASS_STUDIO_FCFA, 15000),
-    apartment: pick(env.ACCESS_PASS_APARTMENT_FCFA, 20000),
+    room: pick(env.ACCESS_PASS_FCFA, 15000),
+    studio: pick(env.ACCESS_PASS_STUDIO_FCFA, 20000),
+    apartment: pick(env.ACCESS_PASS_APARTMENT_FCFA, 25000),
   }
 }

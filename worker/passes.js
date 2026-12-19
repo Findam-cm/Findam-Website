@@ -4,7 +4,7 @@
 // Payments are manual for now (see momo.js): the member dials the *126# code, sends us the MoMo
 // transaction ID, and the pass starts when an admin confirms the money arrived.
 //
-// Levels (see src/category.js): Rooms 15,000 / Studio 20,000 / Apartment 25,000 FCFA by default.
+// Levels (see src/category.js): Rooms 5,000 / Studio 6,500 / Apartment 8,000 FCFA by default.
 // A pass covers its own category and smaller ones; it can be upgraded later by paying the difference.
 //
 // Settings (Worker vars or secrets): ACCESS_PASS_FCFA, ACCESS_PASS_STUDIO_FCFA, ACCESS_PASS_APARTMENT_FCFA,

@@ -40,7 +40,7 @@ const RANK = { room: 1, studio: 2, apartment: 3 }
 
 // mode 'buy': choose a level (levels below `minTier` are hidden). mode 'upgrade': pay the difference to raise a pass.
 export function PassModal({ member, settings, onClose, onActive, minTier = 'room', mode = 'buy', upgradeFrom }) {
-  const fees = settings?.fees || { room: settings?.fee || 15000, studio: 20000, apartment: 25000 }
+  const fees = settings?.fees || { room: settings?.fee || 5000, studio: 6500, apartment: 8000 }
   const options = TIERS.filter((tier) => RANK[tier.id] >= RANK[minTier] && (mode !== 'upgrade' || RANK[tier.id] > RANK[upgradeFrom || 'room']))
   const [tier, setTier] = useState(options[0]?.id || 'room')
   const price = mode === 'upgrade' ? Math.max(0, fees[tier] - fees[upgradeFrom || 'room']) : fees[tier]

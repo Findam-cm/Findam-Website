@@ -160,7 +160,7 @@ const TOPICS = [
 const FALLBACK = 'I can help with finding a home, prices, the access pass, the distance-from-road extra, payments with MTN Mobile Money, exact locations, listing a property, alerts and the referral programme. Could you ask in a few more words?'
 
 export function answer(question, context = {}) {
-  const fees = { room: 15000, studio: 20000, apartment: 25000, ...(context.fees || {}) }
+  const fees = { room: 5000, studio: 6500, apartment: 8000, ...(context.fees || {}) }
   if (context.fee && !context.fees) fees.room = context.fee
   const c = { fee: fees.room, fees, hours: context.hours || 48, homes: context.homes || 2, roadFee: context.roadFee || 1000, roadHours: context.roadHours || 48 }
   const q = String(question || '').toLowerCase().normalize('NFC').replace(/\s+/g, ' ').trim()

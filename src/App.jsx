@@ -549,8 +549,8 @@ function Detail({ listing, loaded, all, back, member, go, navigate, onOpen, save
   const similar = all.filter((item) => item.id !== listing.id && item.city === listing.city && isAvailable(item)).slice(0, 4)
   const photos = listing.photos || []
   const unlock = () => { if (!member) go('account'); else if (upgradeFrom) onUnlock({ mode: 'upgrade', minTier: category, upgradeFrom }); else onUnlock({ minTier: category }) }
-  const fees = passInfo?.fees || { room: 15000, studio: 20000, apartment: 25000 }
-  const fee = formatFcfa(fees[category] || passInfo?.fee || 15000)
+  const fees = passInfo?.fees || { room: 5000, studio: 6500, apartment: 8000 }
+  const fee = formatFcfa(fees[category] || passInfo?.fee || 5000)
   const categoryName = CATEGORIES[category]?.short || 'Room'
   const hours = passInfo?.hours || 48
   const homesPerPass = passInfo?.homes || 2
